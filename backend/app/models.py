@@ -49,7 +49,8 @@ class Course(Base):
     meeting_times: Mapped[str] = mapped_column(String(255), default="")  # e.g. "Tue/Thu 10:00-11:15"
     office_hours: Mapped[str] = mapped_column(String(255), default="")
     description: Mapped[str] = mapped_column(Text, default="")
-    grading: Mapped[str] = mapped_column(Text, default="")  # JSON list of {"category", "weight"}
+    grading: Mapped[str] = mapped_column(Text, default="")  # JSON list of {"category", "weight", "drop_lowest"}
+    policy: Mapped[str] = mapped_column(Text, default="")  # JSON: late_policy, other_policies, letter_scale
     color: Mapped[str] = mapped_column(String(20), default="#6366f1")
     # Made by uploading a syllabus with no course picked: details get filled in from the syllabus.
     auto_created: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -62,6 +63,7 @@ class Course(Base):
         back_populates="course", cascade="all, delete-orphan", order_by="GradingCategory.position"
     )
     grade_entries: Mapped[list["GradeEntry"]] = relationship(back_populates="course", cascade="all, delete-orphan")
+    review_items: Mapped[list["ReviewItem"]] = relationship(cascade="all, delete-orphan", overlaps="course")
 
 
 class Syllabus(Base):
@@ -84,6 +86,7 @@ class Syllabus(Base):
 
     course: Mapped[Course] = relationship(back_populates="syllabi")
     events: Mapped[list["Event"]] = relationship(back_populates="syllabus")
+    review_items: Mapped[list["ReviewItem"]] = relationship(cascade="all, delete-orphan")
 
 
 class Event(Base):
@@ -155,3 +158,25 @@ class GradeEntry(Base):
 
     course: Mapped[Course] = relationship(back_populates="grade_entries")
     category: Mapped[GradingCategory | None] = relationship(back_populates="entries")
+
+
+class ReviewItem(Base):
+    """Something extracted from a syllabus that the student should check: a low-confidence field
+    (course detail, category weight, deadline date...) or an anomaly (weights don't add to 100%)."""
+
+    __tablename__ = "review_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    syllabus_id: Mapped[int] = mapped_column(ForeignKey("syllabi.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # course | category | policy | event | anomaly
+    field: Mapped[str] = mapped_column(String(120))
+    label: Mapped[str] = mapped_column(String(255), default="")
+    value: Mapped[str] = mapped_column(Text, default="")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    message: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | confirmed | edited | removed
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    course: Mapped[Course] = relationship()

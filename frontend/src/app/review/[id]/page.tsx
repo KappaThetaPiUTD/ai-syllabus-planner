@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { ArrowLeft, FileText, Pencil, Plus, Quote, RotateCw } from "lucide-react";
 import CourseForm from "@/components/CourseForm";
+import ReviewQueue from "@/components/ReviewQueue";
 import { buddy } from "@/components/Buddy";
 import Mascot from "@/components/Mascot";
 import { ConfidenceBadge, ErrorBox, Modal } from "@/components/ui";
@@ -26,6 +27,17 @@ export default function ReviewPage() {
 
   const [course, setCourse] = useState<Course | null>(null);
   const [editingCourse, setEditingCourse] = useState(false);
+
+  /** After a review fix, refresh just what it touched so unsaved edits in the table survive. */
+  async function refreshFrom(item: { kind: string; event_id: number | null }) {
+    if (item.kind === "event" && item.event_id) {
+      const fresh = await api<Syllabus>(`/api/syllabi/${id}`);
+      const ev = fresh.events?.find((e) => e.id === item.event_id);
+      if (ev) setRows((r) => r.map((row) => (row.id === ev.id ? { ...ev, keep: row.keep } : row)));
+    } else if (item.kind === "course" || item.kind === "category") {
+      if (syl) api<Course>(`/api/courses/${syl.course_id}`).then(setCourse).catch(() => {});
+    }
+  }
 
   async function load() {
     try {
@@ -168,6 +180,7 @@ export default function ReviewPage() {
             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand-700 border-t-transparent" /> Reading the syllabus again…
           </div>
         )}
+        {syl.status !== "rejected" && syl.status !== "processing" && <ReviewQueue syllabusId={syl.id} onChange={refreshFrom} />}
         {course && syl.status !== "rejected" && syl.status !== "processing" && (
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-rule bg-white px-4 py-3 text-sm">
             <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: course.color }} />

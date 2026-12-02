@@ -16,7 +16,9 @@ from ..config import get_settings
 from ..database import SessionLocal, get_db
 from ..models import Course, Event, Syllabus, User
 from ..schemas import ConfirmIn, SyllabusDetail, SyllabusOut
-from ..services.extractor import NotASyllabus, extract_events, is_calendar_only, normalize_code, result_from_ai
+from ..ai import review as review_queue
+from ..ai.extraction import extract_syllabus
+from ..services.extractor import NotASyllabus, is_calendar_only, normalize_code
 from ..services.pdf import BadFile, check_upload, extract_text
 from .common import event_out, get_course, get_syllabus
 
@@ -75,6 +77,20 @@ def _cached_extraction(db: Session, s: Syllabus) -> dict | None:
         return None
 
 
+def _source_indices(ex, flat_events) -> dict[int, int]:
+    """Position of each flat (date-readable) event in the full extraction's event list."""
+    out, j = {}, 0
+    for i, e in enumerate(ex.events):
+        try:
+            date.fromisoformat(e.date.value[:10])
+        except ValueError:
+            continue
+        if j < len(flat_events):
+            out[j] = i
+            j += 1
+    return out
+
+
 def _local_date(utc: datetime) -> date:
     """The student's calendar date for a UTC timestamp (the server runs in UTC)."""
     try:
@@ -105,16 +121,11 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
             db.commit()
             course = s.course
             cached = None if fresh else _cached_extraction(db, s)
-            if cached and isinstance(cached.get("data"), dict):
-                result = result_from_ai(cached["data"], str(cached.get("provider", "ai")))
-                if check_syllabus and not result.is_syllabus:
-                    raise NotASyllabus(result.not_syllabus_reason or "This doesn't look like a course syllabus.")
-            else:
-                result = extract_events(
-                    s.text, path, date.today(), f"{course.code} {course.name}".strip(), check_syllabus=check_syllabus
-                )
-            if result.raw:
-                s.extraction = json.dumps(result.raw)
+            hint = "" if course.auto_created else f"{course.code} {course.name}".strip()
+            extracted = extract_syllabus(s.text, path, _local_date(s.uploaded_at or datetime.utcnow()), hint, check_syllabus, cached)
+            result = extracted.result
+            if extracted.raw:
+                s.extraction = json.dumps(extracted.raw)
         except NotASyllabus as exc:
             s.status, s.error, s.method = "rejected", str(exc), ""
             db.commit()
@@ -126,11 +137,16 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
             db.commit()
             return
 
+        made_here = s.course.auto_created  # the upload created this course, so its code comes from the syllabus
+        placeholder_id = s.course.id
         course = _settle_course(db, s, result.course)
-        # Replace any earlier unconfirmed events from this syllabus (re-processing).
+        # Replace any earlier unconfirmed events and open review items from this syllabus (re-processing).
         for old in list(s.events):
             if not old.confirmed:
                 db.delete(old)
+        for item in list(s.review_items):
+            if item.status == "pending":
+                db.delete(item)
         # Leave out school-calendar dates (holidays, last day of classes...) and anything that was
         # already due before the student uploaded this syllabus.
         cutoff = _local_date(s.uploaded_at or datetime.utcnow())
@@ -142,9 +158,12 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
             n = len(past)
             note = f"Left out {n} item{'s' if n != 1 else ''} dated before you uploaded this syllabus."
             result.summary = f"{result.summary} {note}".strip()
+        # map each kept event back to its index in the extraction (for per-field review items)
+        index_of = {id(e): i for i, e in enumerate(result.events)}
+        source_index = _source_indices(extracted.extraction, result.events)
+        created: dict[int, Event] = {}
         for ev in keep:
-            db.add(
-                Event(
+            row = Event(
                     course_id=course.id,
                     syllabus_id=s.id,
                     title=ev.title,
@@ -157,15 +176,33 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
                     confidence=ev.confidence,
                     confirmed=False,
                 )
-            )
+            db.add(row)
+            created[source_index[index_of[id(ev)]]] = row
+        db.flush()
         # Fill blank course details from what the AI read in the syllabus (never overwrite the student's).
+        applied: set[str] = set()
+        if made_here and course.id == placeholder_id and extracted.result.course.get("code"):
+            applied.add("code")
         for field in ("name", "instructor", "semester", "school", "instructor_email", "location", "meeting_times", "office_hours"):
             if not getattr(course, field) and result.course.get(field):
                 setattr(course, field, result.course[field][:255])
+                applied.add(field)
         if not course.description and result.course.get("description"):
             course.description = result.course["description"][:2000]
+            applied.add("description")
         if result.grading and not course.grading:
             course.grading = json.dumps(result.grading)
+        g = extracted.extraction.grading
+        if not course.policy and (g.late_policy.value or g.other_policies.value or g.letter_scale):
+            course.policy = json.dumps({
+                "late_policy": g.late_policy.value,
+                "other_policies": g.other_policies.value,
+                "letter_scale": [{"letter": c.letter, "min": c.min} for c in g.letter_scale],
+            })
+        for item in review_queue.build_items(
+            extracted.extraction, s, course, applied, created, extracted.anomalies, settings.review_confidence_threshold
+        ):
+            db.add(item)
         s.method, s.summary, s.status, s.error = result.method, result.summary, "review", ""
         db.commit()
     finally:
@@ -273,9 +310,16 @@ def confirm(
     syllabus_id: int, body: ConfirmIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     s = get_syllabus(db, user, syllabus_id)
+    kept = set()
     for e in s.events:
         if body.event_ids is None or e.id in body.event_ids:
             e.confirmed = True
+            kept.add(e.id)
+    # The student looked over the deadlines table, so its flagged fields count as checked.
+    # Course details, weights and anomalies stay in the queue until handled.
+    for item in s.review_items:
+        if item.kind == "event" and item.status == "pending":
+            item.status = "confirmed" if item.event_id in kept else "removed"
     s.status = "confirmed"
     db.commit()
     db.refresh(s)

@@ -190,6 +190,15 @@ Pure functions (no database, no network), with the math explained in each module
 
 Grades are stored in `grading_categories` and `grade_entries` (scores encrypted at rest). Entries carry a `source` ("manual" today) and `external_id`, so a later Canvas sync can fill the same table.
 
+## AI features (`backend/app/ai/`)
+
+All model calls go through `ai/provider.py` (`LLMProvider`: the free Gemini, then Groq chain by default; `FakeProvider` in tests).
+
+- **Syllabus extraction** (`extraction.py`, `schema.py`): PDF or text to JSON validated with Pydantic against `EXTRACTION_SCHEMA`: course details, grading categories (weight, drop-lowest), letter scale, late policy, and every dated item. **Every field has a confidence.** Answers are cached by file hash; without AI the rule-based parser fills the same format with low confidences.
+- **Checks** (`checks.py`): category weights must add to about 100%, plus missing weights, duplicate categories, items heavier than their category, unreadable or far-off dates, and an out-of-order letter scale.
+- **Review queue** (`review.py`, `GET /api/syllabi/{id}/review`, `POST /api/review/{item}`): every value below `REVIEW_CONFIDENCE_THRESHOLD` (0.75) and every anomaly is shown to the student, who confirms, fixes or removes it; fixes are written back to the course, category or deadline.
+- **Eval set** (`backend/tests/eval/`): 3 hand-labelled syllabi in different styles with recorded model answers. `python -m app.ai.eval` scores the recordings offline; `--live` re-runs them against the real model (3 free requests), `--record` saves new recordings.
+
 ## Privacy and security (FERPA)
 
 - **Encrypted at rest:** Google OAuth tokens, the Canvas feed link and the private calendar-feed token are stored encrypted (Fernet, `app/security.py`). Set `ENCRYPTION_KEY` in production (Render generates one from `render.yaml`); several comma-separated keys rotate. Without it, a key is derived from `SECRET_KEY`. Secrets saved before encryption existed are encrypted automatically on startup.

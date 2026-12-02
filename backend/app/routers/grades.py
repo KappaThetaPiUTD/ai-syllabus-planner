@@ -133,5 +133,21 @@ def grade_forecast(course_id: int, user: User = Depends(get_current_user), db: S
     """Distribution of the final grade and the chance of each letter, by Monte Carlo."""
     course = get_course(db, user, course_id)
     g = default_config().grades
-    f = forecast(to_quant(course, ensure_categories(db, course)), prior=prior(), sims=g.simulations, seed=course.id, letters=g.letters)
+    letters = course_letters(course) or g.letters
+    f = forecast(to_quant(course, ensure_categories(db, course)), prior=prior(), sims=g.simulations, seed=course.id, letters=letters)
     return asdict(f)
+
+
+def course_letters(course) -> dict[str, float] | None:
+    """The course's own letter scale from its syllabus, if it gave one (plus F at 0)."""
+    import json
+
+    try:
+        scale = json.loads(course.policy or "{}").get("letter_scale") or []
+        out = {str(x["letter"])[:3]: float(x["min"]) for x in scale if x.get("letter")}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    if not out:
+        return None
+    out.setdefault("F", 0.0)
+    return out

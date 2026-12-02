@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     uploads_per_day: int = 20  # per student
     questions_per_day: int = 60  # assistant questions per student
     study_sheets_per_day: int = 10
+    # Extracted values the AI is less sure about than this go to the student's review queue.
+    review_confidence_threshold: float = 0.75
 
     @property
     def email_enabled(self) -> bool:
