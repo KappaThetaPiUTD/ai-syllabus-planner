@@ -17,6 +17,7 @@ import logging
 import httpx
 
 from ..config import get_settings
+from . import limits
 
 log = logging.getLogger(__name__)
 settings = get_settings()
@@ -31,14 +32,22 @@ class LLMError(Exception):
     pass
 
 
+class QuotaError(LLMError):
+    """Every model of a provider said 'out of free quota'."""
+
+
+QUOTA_MESSAGE = "The free AI limit for today has been reached. It resets daily; until then the app uses its built-in parser."
+
+
 def _err(provider: str, r: httpx.Response) -> LLMError:
     """Short, readable error from an HTTP error response."""
     try:
         msg = r.json()["error"]["message"]
     except Exception:
         msg = r.text[:150]
-    hint = " (free daily/minute limit reached - try again later)" if r.status_code == 429 else ""
-    return LLMError(f"{provider} error {r.status_code}: {msg}{hint}")
+    if r.status_code == 429:
+        return QuotaError(f"{provider} error 429: {msg} (free daily/minute limit reached - try again later)")
+    return LLMError(f"{provider} error {r.status_code}: {msg}")
 
 
 def providers() -> list[str]:
@@ -87,9 +96,11 @@ def _gemini(system: str, user_text: str, schema: dict | None, pdf: bytes | None,
     }
     # Free-tier quotas are per model, so if one model is busy, retired or out of quota, try the next.
     models = [settings.gemini_model] + [m for m in GEMINI_FALLBACK_MODELS if m != settings.gemini_model]
-    # Reading a long PDF can take a while; a short text answer should be quick.
-    timeout = httpx.Timeout(150.0 if pdf is not None else 45.0, connect=15.0)
+    # Reading a long PDF or writing a long structured answer (study sheets) takes a while;
+    # a short chat answer should be quick.
+    timeout = httpx.Timeout(150.0 if pdf is not None else 120.0 if schema is not None else 45.0, connect=15.0)
     last = ""
+    quota_hits = 0
     for model in models:
         try:
             r = httpx.post(
@@ -103,6 +114,7 @@ def _gemini(system: str, user_text: str, schema: dict | None, pdf: bytes | None,
             log.warning("Gemini %s timed out, trying next model", model)
             continue
         if r.status_code in (404, 429, 500, 503):  # retired / out of quota / overloaded -> next model
+            quota_hits += r.status_code == 429
             last = str(_err(f"Gemini ({model})", r))
             log.warning(last)
             continue
@@ -116,6 +128,8 @@ def _gemini(system: str, user_text: str, schema: dict | None, pdf: bytes | None,
         if not text.strip():
             raise LLMError(f"Gemini returned empty text (finishReason={cands[0].get('finishReason')})")
         return text
+    if quota_hits == len(models):
+        raise QuotaError(f"Gemini: every model is out of free quota ({last})")
     raise LLMError(f"Gemini: no model answered ({last})")
 
 
@@ -188,7 +202,9 @@ def _parse_json(text: str) -> dict:
 
 def generate_json(system: str, user_text: str, schema: dict, pdf: bytes | None = None, pdf_text: str = "") -> tuple[dict, str]:
     """Return (parsed JSON, provider name). Text-only providers get `pdf_text` instead of the PDF."""
-    errors = []
+    if limits.ai_paused():
+        raise QuotaError(QUOTA_MESSAGE)
+    errors: list[Exception] = []
     for p in providers():
         try:
             if p == "gemini":
@@ -202,20 +218,31 @@ def generate_json(system: str, user_text: str, schema: dict, pdf: bytes | None =
             return _parse_json(raw), p
         except Exception as exc:  # try the next provider
             log.warning("%s failed: %s", p, exc)
-            errors.append(f"{p}: {exc}")
-    raise LLMError("; ".join(errors) or "no AI provider configured")
+            errors.append(exc)
+    _raise_all_failed(errors)
 
 
-def generate_text(system: str, prompt: str) -> tuple[str, str]:
-    errors = []
+def _raise_all_failed(errors: list[Exception]):
+    if not errors:
+        raise LLMError("no AI provider configured")
+    if all(isinstance(e, QuotaError) for e in errors):
+        limits.pause_ai(300)  # stop hammering for 5 minutes
+        raise QuotaError(QUOTA_MESSAGE)
+    raise LLMError("; ".join(str(e) for e in errors))
+
+
+def generate_text(system: str, prompt: str, max_tokens: int = 2048) -> tuple[str, str]:
+    if limits.ai_paused():
+        raise QuotaError(QUOTA_MESSAGE)
+    errors: list[Exception] = []
     for p in providers():
         try:
             if p == "gemini":
-                return _gemini(system, prompt, None, None, 2048).strip(), p
+                return _gemini(system, prompt, None, None, max_tokens).strip(), p
             if p == "groq":
-                return _groq(system, prompt, None, 1500).strip(), p
-            return _claude(system, prompt, None, None, 4000).strip(), p
+                return _groq(system, prompt, None, min(max_tokens, 4000)).strip(), p
+            return _claude(system, prompt, None, None, max(max_tokens, 4000)).strip(), p
         except Exception as exc:
             log.warning("%s failed: %s", p, exc)
-            errors.append(f"{p}: {exc}")
-    raise LLMError("; ".join(errors) or "no AI provider configured")
+            errors.append(exc)
+    _raise_all_failed(errors)

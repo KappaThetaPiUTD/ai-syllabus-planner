@@ -46,6 +46,17 @@ class ExtractionResult:
     events: list[ExtractedEvent] = field(default_factory=list)
     summary: str = ""
     course: dict = field(default_factory=dict)
+    grading: list[dict] = field(default_factory=list)
+    is_syllabus: bool = True
+    not_syllabus_reason: str = ""
+    raw: dict | None = None  # the AI's JSON, cached so the same file is never sent twice
+
+
+class NotASyllabus(Exception):
+    pass
+
+
+COURSE_FIELDS = ["code", "name", "instructor", "semester", "school", "instructor_email", "location", "meeting_times", "office_hours", "description"]
 
 
 # ---------------------------------------------------------------------------
@@ -55,6 +66,8 @@ class ExtractionResult:
 EXTRACTION_SCHEMA = {
     "type": "object",
     "properties": {
+        "is_syllabus": {"type": "boolean"},
+        "not_syllabus_reason": {"type": "string"},
         "course": {
             "type": "object",
             "properties": {
@@ -62,9 +75,24 @@ EXTRACTION_SCHEMA = {
                 "name": {"type": "string"},
                 "instructor": {"type": "string"},
                 "semester": {"type": "string"},
+                "school": {"type": "string"},
+                "instructor_email": {"type": "string"},
+                "location": {"type": "string"},
+                "meeting_times": {"type": "string"},
+                "office_hours": {"type": "string"},
+                "description": {"type": "string"},
             },
-            "required": ["code", "name", "instructor", "semester"],
+            "required": COURSE_FIELDS,
             "additionalProperties": False,
+        },
+        "grading": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"category": {"type": "string"}, "weight": {"type": "string"}},
+                "required": ["category", "weight"],
+                "additionalProperties": False,
+            },
         },
         "summary": {"type": "string"},
         "events": {
@@ -86,16 +114,26 @@ EXTRACTION_SCHEMA = {
             },
         },
     },
-    "required": ["course", "summary", "events"],
+    "required": ["is_syllabus", "not_syllabus_reason", "course", "grading", "summary", "events"],
     "additionalProperties": False,
 }
 
 SYSTEM_PROMPT = """You extract a structured semester schedule from a college course syllabus.
 
+First decide whether the document is actually a course syllabus or course schedule. If it is \
+something else (a resume, lecture notes, a textbook chapter, a receipt, an essay, a blank or \
+unreadable file...), set is_syllabus to false, give a short not_syllabus_reason such as \
+"This looks like lecture slides about recursion", and return empty course/grading/events. \
+Otherwise set is_syllabus to true and not_syllabus_reason to "".
+
 Return every dated, gradeable or important item: exams, midterms, finals, quizzes, homework, \
 problem sets, projects and their milestones, labs, presentations, papers, and assigned readings \
-that have a specific date. Also include important dated course events such as "no class" days \
-or add/drop deadlines, typed as "other".
+that have a specific date. Use "other" only for graded work that fits no other type (e.g. a \
+participation log or a peer review).
+
+Do NOT include school calendar dates that are not work for the student: first or last day of \
+classes, holidays, breaks (spring break, Thanksgiving), "no class" days, reading days, add/drop or \
+withdrawal deadlines, census day, office hours, regular lectures, or when grades are posted.
 
 Rules:
 - Return structured data, not a summary of the PDF.
@@ -111,20 +149,36 @@ gives enough information (e.g. a semester start date) to compute the date; lower
 you inferred the year, computed a date from a week number, or the text is unclear.
 - Do not invent items. If something has no date, leave it out.
 - summary: 2-3 sentences describing the course and how it is graded.
-- course: fill in what the syllabus states; use empty strings for anything not stated."""
+- course: fill in what the syllabus states; use empty strings for anything not stated. \
+school is the college or university name. location is the classroom (building and room). \
+meeting_times is when class meets, e.g. "Tue/Thu 10:00-11:15 AM". description is one or two \
+sentences on what the course covers.
+- grading: the grade breakdown as stated, e.g. [{"category": "Exams", "weight": "40%"}]. \
+Empty list if not stated."""
 
 
-def _ai_extract(text: str, pdf_path: Path | None, reference_date: date, course_hint: str) -> ExtractionResult:
+def _ai_extract(
+    text: str, pdf_path: Path | None, reference_date: date, course_hint: str, assume_syllabus: bool = False
+) -> ExtractionResult:
     pdf = pdf_path.read_bytes() if pdf_path is not None and pdf_path.suffix.lower() == ".pdf" else None
     prompt = (
         f"Reference date (today): {reference_date.isoformat()}\n"
         f"Course as entered by the student: {course_hint}\n\n"
         "Extract the schedule from this syllabus."
     )
+    if assume_syllabus:
+        prompt += (
+            "\nThe student confirmed this document is their course syllabus or schedule: set is_syllabus "
+            "to true and extract every dated item you can find."
+        )
     if pdf is None:  # .txt upload
         prompt = f"<syllabus>\n{text}\n</syllabus>\n\n" + prompt
     data, provider = llm.generate_json(SYSTEM_PROMPT, prompt, EXTRACTION_SCHEMA, pdf=pdf, pdf_text=text)
+    return result_from_ai(data, provider)
 
+
+def result_from_ai(data: dict, provider: str) -> ExtractionResult:
+    """Turn the AI's JSON (fresh or cached) into an ExtractionResult."""
     events: list[ExtractedEvent] = []
     for item in data.get("events", []) or []:
         try:
@@ -155,7 +209,23 @@ def _ai_extract(text: str, pdf_path: Path | None, reference_date: date, course_h
             )
         )
     course = data.get("course") if isinstance(data.get("course"), dict) else {}
-    return ExtractionResult(method=provider, events=events, summary=str(data.get("summary", "")), course=course)
+    course = {k: str(course.get(k, "") or "").strip() for k in COURSE_FIELDS}
+    grading = [
+        {"category": str(g.get("category", "")).strip()[:100], "weight": str(g.get("weight", "")).strip()[:20]}
+        for g in (data.get("grading") or [])
+        if isinstance(g, dict) and g.get("category")
+    ]
+    return ExtractionResult(
+        method=provider,
+        events=events,
+        summary=str(data.get("summary", "")),
+        course=course,
+        grading=grading,
+        # Older cached answers have no is_syllabus key: treat them as syllabi.
+        is_syllabus=data.get("is_syllabus", True) is not False,
+        not_syllabus_reason=str(data.get("not_syllabus_reason", "") or ""),
+        raw={"provider": provider, "data": data},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -177,8 +247,54 @@ KEYWORDS = [  # order matters: "Final Project" is a project, "Final Exam" is an 
     ("lab", r"\blab\b"),
     ("homework", r"\b(homework|hw\s?\d|assignment|problem set|pset|essay|paper)\b"),
     ("reading", r"\b(read|reading|chapter)\b"),
-    ("other", r"\b(no class|holiday|break|last day|deadline|drop)\b"),
 ]
+
+# School-calendar dates that are not work for the student. Used to drop them from AI and rule results.
+CALENDAR_ONLY = re.compile(
+    r"\b(last|first) (day|week) of (class|classes|instruction|semester|term)\b|\bno class(es)?\b|\bclass(es)? (cancel+ed|begins?|ends?|resumes?)\b"
+    r"|\bholiday\b|\b(spring|fall|winter|thanksgiving|mid-?term|semester) break\b|\bthanksgiving\b|\blabor day\b"
+    r"|\b(martin luther king|mlk) (jr\.? )?day\b|\bmemorial day\b|\bcensus (day|date)\b|\breading (day|days|period)\b"
+    r"|\b(add|drop|add/drop|withdraw(al)?)\s*(/\s*drop)?\s*(deadline|date|period|day)\b|\blast day to (add|drop|withdraw)\b"
+    r"|\boffice hours?\b|\bgrades? (are )?(posted|due from instructors)\b|\bcommencement\b|\bgraduation\b|\buniversity closed\b",
+    re.I,
+)
+WORK_WORDS = re.compile(r"\b(exam|midterm|final|quiz|test|homework|hw|assignment|project|paper|essay|lab|presentation|due|submit|reading)\b", re.I)
+
+
+COURSE_CODE = re.compile(r"\b([A-Za-z]{2,5})[\s\-_]?(\d{3,4}[A-Za-z]?)\b")
+
+
+def normalize_code(s: str) -> str:
+    """'cs3345', 'CS-3345.001' and 'CS 3345' all become 'CS 3345'."""
+    m = COURSE_CODE.search(s or "")
+    return f"{m.group(1).upper()} {m.group(2).upper()}" if m else ""
+
+
+def _rule_course(text: str) -> dict:
+    """Best-effort course details without AI: code, instructor, semester, email."""
+    head = text[:4000]
+    info = {k: "" for k in COURSE_FIELDS}
+    info["code"] = normalize_code(head)
+    m = re.search(r"\b(?:Instructor|Professor|Lecturer|Faculty)\s*:?\s*((?:Dr\.|Prof\.)?\s*[A-Z][\w.'-]+(?:\s+[A-Z][\w.'-]+){0,2})", head)
+    if not m:
+        m = re.search(r"\b((?:Dr|Prof)\.\s+[A-Z][\w'-]+(?:\s+[A-Z][\w'-]+)?)", head)
+    if m:
+        info["instructor"] = m.group(1).strip()
+    m = re.search(r"\b(Spring|Summer|Fall|Autumn|Winter)\s+(20\d{2})\b", head, re.I)
+    if m:
+        info["semester"] = f"{m.group(1).title()} {m.group(2)}"
+    m = re.search(r"[\w.+-]+@[\w-]+\.(?:edu|com|org|net)\b", head)
+    if m:
+        info["instructor_email"] = m.group(0)
+    return info
+
+
+def is_calendar_only(title: str, source: str = "") -> bool:
+    """True for dates like 'Last day of classes' or 'Spring Break' that aren't assignments."""
+    if not CALENDAR_ONLY.search(title):
+        return False
+    # "Final exam (last day of class)" is still an exam: keep anything that names real work.
+    return not WORK_WORDS.search(CALENDAR_ONLY.sub(" ", title))
 
 
 def _detect_year(text: str, reference_date: date) -> int:
@@ -187,6 +303,24 @@ def _detect_year(text: str, reference_date: date) -> int:
         return int(m.group(2))
     m = re.search(r"\b(20\d{2})\b", text)
     return int(m.group(1)) if m else reference_date.year
+
+
+SYLLABUS_WORDS = re.compile(
+    r"\b(syllabus|course|instructor|professor|office hours|grading|grade|exam|midterm|quiz|homework|"
+    r"assignment|schedule|semester|credit|attendance|prerequisite|textbook|lecture)\b",
+    re.I,
+)
+
+
+def looks_like_syllabus(text: str) -> tuple[bool, str]:
+    """Cheap check used when no AI is available (the AI makes its own call when it is)."""
+    words = {m.group(0).lower() for m in SYLLABUS_WORDS.finditer(text[:60_000])}
+    has_date = any(p.search(text) for p in DATE_PATTERNS)
+    if len(words) >= 3 and has_date:
+        return True, ""
+    if not has_date:
+        return False, "No dates were found in this file, so it doesn't look like a syllabus."
+    return False, "This file doesn't mention things a syllabus usually has (instructor, grading, exams, schedule)."
 
 
 def _rule_extract(text: str, reference_date: date) -> ExtractionResult:
@@ -238,24 +372,40 @@ def _rule_extract(text: str, reference_date: date) -> ExtractionResult:
     return ExtractionResult(
         method="rules",
         events=events,
+        course=_rule_course(text),
         summary="Extracted with the built-in rule-based parser (add a free GEMINI_API_KEY for AI extraction). "
         "Please review every item carefully.",
     )
 
 
-def extract_events(text: str, pdf_path: Path | None, reference_date: date, course_hint: str = "") -> ExtractionResult:
+def _rules_checked(text: str, reference_date: date, check: bool) -> ExtractionResult:
+    if check:
+        ok, reason = looks_like_syllabus(text)
+        if not ok:
+            raise NotASyllabus(reason)
+    return _rule_extract(text, reference_date)
+
+
+def extract_events(
+    text: str, pdf_path: Path | None, reference_date: date, course_hint: str = "", check_syllabus: bool = True
+) -> ExtractionResult:
+    """Raises NotASyllabus when the file clearly isn't one (unless check_syllabus=False)."""
     if settings.ai_enabled:
         try:
-            return _ai_extract(text, pdf_path, reference_date, course_hint)
+            result = _ai_extract(text, pdf_path, reference_date, course_hint, assume_syllabus=not check_syllabus)
         except Exception as exc:  # fall back rather than fail the upload
             log.warning("AI extraction failed, falling back to rules: %s", exc)
             if not text.strip():
                 raise RuntimeError(f"AI extraction failed and the PDF has no selectable text: {exc}") from exc
-            result = _rule_extract(text, reference_date)
-            result.summary = f"AI extraction failed ({exc}); used the rule-based parser instead. " + result.summary
+            result = _rules_checked(text, reference_date, check_syllabus)
+            why = llm.QUOTA_MESSAGE if isinstance(exc, llm.QuotaError) else f"AI extraction failed ({exc})."
+            result.summary = f"{why} The rule-based parser was used instead. " + result.summary
             return result
+        if check_syllabus and not result.is_syllabus:
+            raise NotASyllabus(result.not_syllabus_reason or "This doesn't look like a course syllabus.")
+        return result
     if not text.strip():
         raise RuntimeError(
             "This PDF has no selectable text (it may be scanned). Add a free GEMINI_API_KEY so the AI can read scanned PDFs."
         )
-    return _rule_extract(text, reference_date)
+    return _rules_checked(text, reference_date, check_syllabus)
