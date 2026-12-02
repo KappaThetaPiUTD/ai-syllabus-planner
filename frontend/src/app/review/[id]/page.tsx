@@ -20,6 +20,8 @@ export default function ReviewPage() {
   const router = useRouter();
   const [syl, setSyl] = useState<Syllabus | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  // Found items that go on the calendar but not the to-do list: dated before the upload, or school dates.
+  const [calendarOnly, setCalendarOnly] = useState<CalEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showText, setShowText] = useState(false);
@@ -45,6 +47,7 @@ export default function ReviewPage() {
       setSyl(s);
       api<Course>(`/api/courses/${s.course_id}`).then(setCourse).catch(() => setCourse(null));
       setRows((s.events ?? []).filter((e) => e.listing === "deadline").map((e) => ({ ...e, keep: true })));
+      setCalendarOnly((s.events ?? []).filter((e) => e.listing !== "deadline"));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -65,6 +68,17 @@ export default function ReviewPage() {
       json: { course_id: syl.course_id, title: "New item", type: "homework", due_date: toISODate(new Date()), confirmed: false },
     });
     setRows((r) => [...r, { ...e, keep: true, dirty: true }]);
+  }
+
+  /** An item dated before the upload that the student still has to do: move it onto the to-do list. */
+  async function track(e: CalEvent) {
+    try {
+      const fresh = await api<CalEvent>(`/api/events/${e.id}`, { method: "PATCH", json: { listing: "deadline" } });
+      setCalendarOnly((c) => c.filter((x) => x.id !== e.id));
+      setRows((r) => [...r, { ...fresh, keep: true }].sort((a, b) => a.due_date.localeCompare(b.due_date)));
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
 
   async function saveAll() {
@@ -148,7 +162,8 @@ export default function ReviewPage() {
           <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[15px] text-ink-soft">
             <FileText className="h-4 w-4" /> {syl.filename}
             <span>
-              {rows.length} found by {providerName(syl.method)}
+              {rows.length + calendarOnly.length} found by {providerName(syl.method)}
+              {calendarOnly.length > 0 && ` (${rows.length} to do, ${calendarOnly.length} calendar only)`}
               {syl.status === "confirmed" && ", already confirmed"}
             </span>
           </p>
@@ -209,6 +224,7 @@ export default function ReviewPage() {
       </div>
 
       <div className={`mt-5 grid gap-6 ${showText ? "xl:grid-cols-[1fr_24rem]" : ""}`}>
+        <div className="min-w-0 space-y-6">
         <section className="card p-0">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-3">
             <div className="seg">
@@ -225,7 +241,10 @@ export default function ReviewPage() {
           </div>
           {rows.length === 0 ? (
             <div className="px-6 py-14 text-center text-ink-soft">
-              No dated items were found. {syl.text_length === 0 && "This PDF has no selectable text, so it may be a scan."}
+              {calendarOnly.length > 0
+                ? "Nothing here is still to do: everything found is dated before you uploaded this syllabus or is a school date. Those are listed below and go on your calendar."
+                : "No dated items were found."}{" "}
+              {syl.text_length === 0 && "This PDF has no selectable text, so it may be a scan."}
             </div>
           ) : (
             <div className="divide-y divide-rule-soft">
@@ -277,6 +296,33 @@ export default function ReviewPage() {
             </button>
           </div>
         </section>
+
+        {calendarOnly.length > 0 && (
+          <section className="card p-0">
+            <div className="border-b border-rule px-4 py-3">
+              <h2 className="h2">On your calendar only</h2>
+              <p className="mt-1 text-sm text-ink-soft">
+                Dated before you uploaded this syllabus, or school dates like holidays. They show on your calendar but not in your deadlines. If you
+                still have to turn one in, track it.
+              </p>
+            </div>
+            <ul className="divide-y divide-rule-soft">
+              {calendarOnly.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+                  <span className="tabular w-24 shrink-0 text-ink-soft">{e.due_date}</span>
+                  <span className="min-w-0 flex-1 font-semibold">{e.title}</span>
+                  <span className="text-xs text-ink-faint">{e.listing === "earlier" ? "Before upload" : "School date"}</span>
+                  {e.listing === "earlier" && (
+                    <button className="btn-ghost py-1" onClick={() => track(e)}>
+                      Track as a deadline
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        </div>
 
         {showText && (
           <section className="card max-h-[80vh] overflow-y-auto xl:sticky xl:top-6">
