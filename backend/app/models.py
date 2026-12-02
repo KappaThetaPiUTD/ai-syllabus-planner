@@ -121,6 +121,10 @@ class Event(Base):
     source_text: Mapped[str] = mapped_column(Text, default="")  # where it came from in the syllabus
     confidence: Mapped[float] = mapped_column(Float, default=1.0)  # 0..1 from the AI
     confirmed: Mapped[bool] = mapped_column(Boolean, default=False)  # reviewed by student
+    # For measuring extraction accuracy (admin dashboard, anonymous aggregates only): the AI's own
+    # confidence when it read this item, and whether the student later changed what it read.
+    ai_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    corrected: Mapped[bool] = mapped_column(Boolean, default=False)
 
     google_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     external_uid: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)  # Canvas UID
@@ -309,3 +313,17 @@ class StudyItem(Base):
 
     course: Mapped[Course] = relationship()
     topic: Mapped[Topic | None] = relationship()
+
+
+class Metric(Base):
+    """One anonymous measurement for the admin dashboard: no user id, no course, no text, only a
+    kind, the model or method involved, a day and numbers. See services/metrics.py."""
+
+    __tablename__ = "metrics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)  # extraction | ai_call | agent | ...
+    source: Mapped[str] = mapped_column(String(60), default="")  # model or method, e.g. gemini-3.5-flash
+    day: Mapped[date] = mapped_column(Date, index=True)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    data: Mapped[str] = mapped_column(Text, default="{}")  # JSON of numbers and short labels only

@@ -18,7 +18,8 @@ from ..models import Course, Event, Syllabus, User
 from ..schemas import ConfirmIn, SyllabusDetail, SyllabusOut
 from ..ai import review as review_queue
 from ..ai.extraction import extract_syllabus
-from ..services import changes
+from ..ai.reconcile import tokens
+from ..services import changes, metrics
 from ..services.extractor import NotASyllabus, is_calendar_only, is_term_label, normalize_code, same_school_spelling
 from ..services.pdf import BadFile, check_upload, extract_text
 from .common import event_out, get_course, get_syllabus
@@ -166,8 +167,20 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
         index_of = {id(e): i for i, e in enumerate(result.events)}
         source_index = _source_indices(extracted.extraction, result.events)
         created: dict[int, Event] = {}
+        # Items already in the planner from another syllabus upload or typed in by hand (same title
+        # words and date) aren't added twice. Canvas copies are merged by reconciliation instead.
+        have = {
+            (frozenset(tokens(e.title)), e.due_date)
+            for e in course.events
+            if e.syllabus_id != s.id and e.confirmed and not changes.canvas_owned(e)
+        }
+        repeats = 0
+        is_ai = result.method not in ("rules", "regex")
         for ev in result.events:
             kind = kinds[id(ev)]
+            if (frozenset(tokens(ev.title)), ev.due_date) in have:
+                repeats += 1
+                continue
             row = Event(
                     course_id=course.id,
                     syllabus_id=s.id,
@@ -179,6 +192,7 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
                     weight=ev.weight,
                     source_text=ev.source_text,
                     confidence=ev.confidence,
+                    ai_confidence=ev.confidence if is_ai else None,
                     confirmed=False,
                     listing=kind,
                 )
@@ -186,6 +200,9 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
             if kind == "deadline":  # only deadlines get per-field review items
                 created[source_index[index_of[id(ev)]]] = row
         db.flush()
+        if repeats:
+            result.summary = f"{result.summary} {repeats} item{'s were' if repeats != 1 else ' was'} already in your planner and {'weren' if repeats != 1 else 'wasn'}'t added again.".strip()
+        metrics.record("extraction", result.method, db=db, **extracted.quality, repeats_skipped=repeats)
         # Fill blank course details from what the AI read in the syllabus (never overwrite the student's).
         applied: set[str] = set()
         if made_here and course.id == placeholder_id and extracted.result.course.get("code"):

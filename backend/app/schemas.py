@@ -26,6 +26,7 @@ class UserOut(BaseModel):
     google_connected: bool = False
     google_email: str | None = None
     share_grades_with_ai: bool = False
+    is_admin: bool = False
 
 
 class TokenOut(BaseModel):

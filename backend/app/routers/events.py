@@ -14,7 +14,7 @@ from ..database import get_db
 from ..models import Course, Event, GradeEntry, ProposedChange, StudyItem, Syllabus, TimeLog, Topic, User
 from ..schemas import EventIn, EventOut, EventUpdate
 from ..quant import weekly_load
-from ..services import gcal, limits, llm, study
+from ..services import gcal, limits, llm, metrics, study
 from ..services.insights import build_tasks, local_today
 from .common import event_out, get_course, get_event
 
@@ -131,6 +131,10 @@ def update_event(
     changes = body.model_dump(exclude_unset=True)
     if "course_id" in changes:
         get_course(db, user, changes["course_id"])
+    # The student changing what the AI read counts against the extraction's accuracy (admin dashboard).
+    read_fields = {"title", "type", "due_date", "due_time", "weight"}
+    if ev.ai_confidence is not None and any(k in read_fields and getattr(ev, k) != v for k, v in changes.items()):
+        ev.corrected = True
     for k, v in changes.items():
         setattr(ev, k, v)
     if "completed" in changes:
@@ -161,6 +165,8 @@ def delete_event(event_id: int, user: User = Depends(get_current_user), db: Sess
         pc.other_event_id = None if pc.other_event_id == ev.id else pc.other_event_id
         if pc.status == "pending":
             pc.status = "stale"
+    if ev.ai_confidence is not None and ev.confirmed and ev.listing == "deadline":
+        metrics.record("extraction_deleted", db=db, confidence=round(ev.ai_confidence, 3))  # kept, then found wrong
     gcal.delete_event(user, ev, db)
     db.delete(ev)
     db.commit()

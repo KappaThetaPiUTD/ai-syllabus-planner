@@ -18,7 +18,7 @@ from ..database import get_db
 from ..models import StudyItem, Topic, User
 from ..quant import TopicState, next_due, review
 from ..quant.memory import GRADES
-from ..services import limits
+from ..services import limits, metrics
 from ..services.insights import local_today
 from ..services.pdf import BadFile, check_upload, extract_text
 from .common import get_event
@@ -100,6 +100,7 @@ async def make_materials(
     topics = db.scalars(select(Topic).where(Topic.event_id == ev.id)).all()
     try:
         gen = materials.generate(notes, ev.title, [t.name for t in topics])
+        metrics.record("materials", gen.method, db=db, made=len(gen.items), dropped=gen.dropped)
     except QuotaError as exc:
         raise HTTPException(429, str(exc)) from exc
     except LLMError as exc:

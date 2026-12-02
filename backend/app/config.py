@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     materials_per_day: int = 10  # flashcard/practice sets made from notes, per student
     # Extracted values the AI is less sure about than this go to the student's review queue.
     review_confidence_threshold: float = 0.75
+    # Who may open the admin dashboard (comma-separated emails). It shows anonymous accuracy numbers only.
+    admin_emails: str = ""
 
     @property
     def email_enabled(self) -> bool:

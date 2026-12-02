@@ -6,6 +6,7 @@ optional Claude). Tests install a `FakeProvider` with canned answers, so they ne
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -33,10 +34,26 @@ class DefaultProvider:
         return get_settings().ai_enabled
 
     def generate_json(self, system, user, schema, pdf=None, pdf_text=""):
-        return llm.generate_json(system, user, schema, pdf=pdf, pdf_text=pdf_text)
+        return _timed("json", lambda: llm.generate_json(system, user, schema, pdf=pdf, pdf_text=pdf_text))
 
     def generate_text(self, system, prompt, max_tokens=2048):
-        return llm.generate_text(system, prompt, max_tokens=max_tokens)
+        return _timed("text", lambda: llm.generate_text(system, prompt, max_tokens=max_tokens))
+
+
+def _timed(op: str, call: Callable[[], tuple[Any, str]]) -> tuple[Any, str]:
+    """Run a model call and record (anonymously) which model answered, how long it took, and
+    whether it failed. Prompts and answers are never recorded."""
+    from ..services import metrics  # here, not at the top: services import this module
+
+    start = time.monotonic()
+    try:
+        out = call()
+    except Exception as exc:
+        metrics.record("ai_call", "failed", op=op, ok=False, quota=isinstance(exc, llm.QuotaError),
+                       error=type(exc).__name__, ms=int((time.monotonic() - start) * 1000))
+        raise
+    metrics.record("ai_call", str(out[1]), op=op, ok=True, ms=int((time.monotonic() - start) * 1000))
+    return out
 
 
 class FakeProvider:

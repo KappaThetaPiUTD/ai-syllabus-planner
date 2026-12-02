@@ -81,6 +81,14 @@ class AgentResult:
     tools: list[str] = field(default_factory=list)
     verified: bool = True
     event_ids: list[int] = field(default_factory=list)
+    # How the answer came about (anonymous admin metrics): local | no_ai | verified | repaired |
+    # guard_fallback | quota | error
+    outcome: str = ""
+
+
+def _tag(r: AgentResult, outcome: str) -> AgentResult:
+    r.outcome = outcome
+    return r
 
 
 # ---------------------------------------------------------------- answers built from data (no model)
@@ -216,9 +224,9 @@ def run_agent(ctx: AgentContext, question: str, history: list[dict] | None = Non
 
     # Grade questions never go to the model unless the student allowed it.
     if not ctx.share_grades and GRADE_WORDS.search(question):
-        return answer_grades_locally(ctx, question)
+        return _tag(answer_grades_locally(ctx, question), "local")
     if not provider.available():
-        return answer_by_rules(ctx, question)
+        return _tag(answer_by_rules(ctx, question), "no_ai")
 
     tools = available_tools(ctx.share_grades)
     tools_text = describe(tools)
@@ -250,6 +258,7 @@ def run_agent(ctx: AgentContext, question: str, history: list[dict] | None = Non
         user_text = question + " " + " ".join(h["text"] for h in history if h.get("role") == "user")
         dates, nums = guard.allowed_facts([s["result"] for s in steps], user_text, ctx.today)
         bad = guard.violations(answer, dates, nums)
+        repaired = bool(bad)
         if bad:
             fix = (
                 f"Your answer mentions {', '.join(bad)}, which isn't in the tool results. Rewrite it using only facts from the "
@@ -263,12 +272,12 @@ def run_agent(ctx: AgentContext, question: str, history: list[dict] | None = Non
             r.answer = r.answer + "\n\n(I couldn't double-check the AI's answer against your data, so this one comes straight from your planner.)"
             r.verified = True
             r.tools = [s["tool"] for s in steps] + r.tools
-            return r
+            return _tag(r, "guard_fallback")
         method = used[-1] if used else "ai"
         ids = list(dict.fromkeys(ctx.seen_event_ids))[:8]
-        return AgentResult(answer, method, [s["tool"] for s in steps], True, ids)
+        return _tag(AgentResult(answer, method, [s["tool"] for s in steps], True, ids), "repaired" if repaired else "verified")
     except QuotaError:
-        return answer_by_rules(ctx, question, note="The free AI limit for today has been reached, so this answer comes straight from your planner.")
+        return _tag(answer_by_rules(ctx, question, note="The free AI limit for today has been reached, so this answer comes straight from your planner."), "quota")
     except Exception as exc:  # any model failure: answer from the data instead
         log.warning("Agent failed (%s); answering from the data", type(exc).__name__)
-        return answer_by_rules(ctx, question)
+        return _tag(answer_by_rules(ctx, question), "error")

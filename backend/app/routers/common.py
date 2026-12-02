@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Course, Event, Syllabus, User
 from ..schemas import CourseIn, CourseOut, EventOut, GradeItem, UserOut
+from ..services import metrics
 
 
 def user_out(user: User) -> UserOut:
@@ -15,6 +16,7 @@ def user_out(user: User) -> UserOut:
         google_connected=bool(user.google_access_token),
         google_email=user.google_email,
         share_grades_with_ai=bool(user.share_grades_with_ai),
+        is_admin=metrics.is_admin(user),
     )
 
 

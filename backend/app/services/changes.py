@@ -101,6 +101,10 @@ def run_reconcile(db: Session, user: User) -> dict:
             pc.status = "stale"  # the data changed since (e.g. the date was fixed by hand)
     db.commit()
     pending = db.scalars(select(ProposedChange).where(ProposedChange.user_id == user.id, ProposedChange.status == "pending")).all()
+    if merged:
+        from . import metrics
+        metrics.record("reconcile", "matcher", db=db, merged=merged)
+        db.commit()
     return {"to_check": len(pending), "merged": merged, "canvas_only": canvas_only, "syllabus_only": syllabus_only}
 
 
