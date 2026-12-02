@@ -16,6 +16,7 @@ export interface User {
   google_connected: boolean;
   google_email: string | null;
   share_grades_with_ai: boolean;
+  is_admin?: boolean;
 }
 
 export interface GradeItem {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CalendarCheck, CalendarClock, GitCompareArrows, LayoutDashboard, Library, LogOut, Menu, Upload, X } from "lucide-react";
+import { CalendarCheck, CalendarClock, Gauge, GitCompareArrows, LayoutDashboard, Library, LogOut, Menu, Upload, X } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import Logo, { LogoMark } from "./Logo";
 import TimePrompt from "./TimePrompt";
@@ -63,7 +63,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
         <nav className="space-y-0.5" aria-label="Main">
-          {NAV.map(({ href, label, Icon }) => {
+          {(user.is_admin ? [...NAV, { href: "/admin", label: "Accuracy", Icon: Gauge }] : NAV).map(({ href, label, Icon }) => {
             const active =
               pathname === href ||
               (href !== "/dashboard" && pathname.startsWith(href)) ||
