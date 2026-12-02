@@ -29,6 +29,28 @@ class Settings(BaseSettings):
     google_redirect_uri: str = "http://localhost:8000/api/google/callback"
     default_timezone: str = "America/Chicago"
 
+    # Public URL of this backend, used in calendar feed links. Blank = work it out from the request.
+    public_api_url: str = ""
+
+    # Password-reset emails over SMTP. Free option: a team Gmail + an App Password
+    # (Google Account -> Security -> 2-Step Verification -> App passwords).
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    mail_from: str = ""  # defaults to smtp_user
+
+    # Upload + free-tier AI guard rails
+    max_upload_mb: int = 10  # Gemini accepts inline PDFs up to ~20 MB once base64-encoded
+    max_pdf_pages: int = 60
+    uploads_per_day: int = 20  # per student
+    questions_per_day: int = 60  # assistant questions per student
+    study_sheets_per_day: int = 10
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_user and self.smtp_password)
+
     @property
     def ai_enabled(self) -> bool:
         return bool(self.gemini_api_key or self.groq_api_key or self.anthropic_api_key)

@@ -22,6 +22,11 @@ class User(Base):
     google_token_expiry: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     google_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Private token in the subscribe-able calendar feed URL (Apple Calendar, Outlook, ...)
+    calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # The student's own Canvas calendar feed (https://<school>.instructure.com/feeds/calendars/user_....ics)
+    canvas_feed_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     courses: Mapped[list["Course"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -34,7 +39,16 @@ class Course(Base):
     name: Mapped[str] = mapped_column(String(255), default="")
     instructor: Mapped[str] = mapped_column(String(255), default="")
     semester: Mapped[str] = mapped_column(String(100), default="")
+    school: Mapped[str] = mapped_column(String(255), default="")  # students can mix colleges
+    instructor_email: Mapped[str] = mapped_column(String(255), default="")
+    location: Mapped[str] = mapped_column(String(255), default="")  # building / room
+    meeting_times: Mapped[str] = mapped_column(String(255), default="")  # e.g. "Tue/Thu 10:00-11:15"
+    office_hours: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    grading: Mapped[str] = mapped_column(Text, default="")  # JSON list of {"category", "weight"}
     color: Mapped[str] = mapped_column(String(20), default="#6366f1")
+    # Made by uploading a syllabus with no course picked: details get filled in from the syllabus.
+    auto_created: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     user: Mapped[User] = relationship(back_populates="courses")
@@ -50,12 +64,15 @@ class Syllabus(Base):
     filename: Mapped[str] = mapped_column(String(255))
     stored_path: Mapped[str] = mapped_column(String(500))
     text: Mapped[str] = mapped_column(Text, default="")
-    # uploaded -> processing -> review -> confirmed | failed
+    # uploaded -> processing -> review -> confirmed | failed | rejected (not a syllabus)
     status: Mapped[str] = mapped_column(String(20), default="uploaded")
     method: Mapped[str] = mapped_column(String(20), default="")  # "ai" or "rules"
     summary: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # sha256 of the file + the AI's raw answer, so the same PDF is never sent to the AI twice
+    file_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    extraction: Mapped[str] = mapped_column(Text, default="")
 
     course: Mapped[Course] = relationship(back_populates="syllabi")
     events: Mapped[list["Event"]] = relationship(back_populates="syllabus")
@@ -81,6 +98,9 @@ class Event(Base):
     confirmed: Mapped[bool] = mapped_column(Boolean, default=False)  # reviewed by student
 
     google_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    external_uid: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)  # Canvas UID
+    auto_checked: Mapped[bool] = mapped_column(Boolean, default=False)  # exam auto-marked done once
+    study_sheet: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

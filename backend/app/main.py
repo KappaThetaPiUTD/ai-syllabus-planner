@@ -4,14 +4,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .database import Base, engine
+from .database import Base, add_missing_columns, engine
 from .services import llm
-from .routers import assistant, auth, courses, events, google, syllabi
+from .routers import assistant, auth, calendars, courses, events, google, syllabi
 
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
 
 Base.metadata.create_all(bind=engine)
+add_missing_columns()  # new columns on an existing database (e.g. Neon)
 settings.upload_dir.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
@@ -31,7 +32,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth.router, courses.router, syllabi.router, events.router, google.router, assistant.router):
+for r in (auth.router, courses.router, syllabi.router, events.router, google.router, assistant.router, calendars.router):
     app.include_router(r)
 
 
@@ -42,4 +43,14 @@ def health():
         "ai_enabled": settings.ai_enabled,
         "ai_providers": llm.providers(),
         "google_configured": settings.google_enabled,
+        # Common deploy mistake: the Google redirect still points at localhost on the live server.
+        "google_redirect_ok": not (
+            "localhost" in settings.google_redirect_uri and "localhost" not in settings.frontend_url
+        ),
+        "email_configured": settings.email_enabled,
+        "limits": {
+            "max_upload_mb": settings.max_upload_mb,
+            "max_pdf_pages": settings.max_pdf_pages,
+            "uploads_per_day": settings.uploads_per_day,
+        },
     }

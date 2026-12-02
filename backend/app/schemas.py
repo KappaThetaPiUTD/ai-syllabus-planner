@@ -33,11 +33,22 @@ class TokenOut(BaseModel):
 
 
 class CourseIn(BaseModel):
-    code: str
+    code: str = Field(min_length=1, max_length=50)
     name: str = ""
     instructor: str = ""
     semester: str = ""
-    color: str = "#6366f1"
+    school: str = ""
+    instructor_email: str = ""
+    location: str = ""
+    meeting_times: str = ""
+    office_hours: str = ""
+    description: str = ""
+    color: str = "#2440C9"
+
+
+class GradeItem(BaseModel):
+    category: str
+    weight: str
 
 
 class CourseOut(CourseIn):
@@ -45,6 +56,8 @@ class CourseOut(CourseIn):
     id: int
     event_count: int = 0
     syllabus_count: int = 0
+    grading: list[GradeItem] = []
+    auto_created: bool = False  # still being filled in from its syllabus
 
 
 class EventIn(BaseModel):
@@ -87,6 +100,8 @@ class EventOut(BaseModel):
     confidence: float
     confirmed: bool
     google_event_id: str | None
+    external_uid: str | None = None
+    has_study_sheet: bool = False
     course_code: str = ""
     course_color: str = ""
 
@@ -115,7 +130,20 @@ class ConfirmIn(BaseModel):
 
 
 class AskIn(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=1000)
+
+
+class ForgotIn(BaseModel):
+    email: str
+
+
+class ResetIn(BaseModel):
+    token: str
+    password: str = Field(min_length=6)
+
+
+class CanvasIn(BaseModel):
+    feed_url: str
 
 
 class AskOut(BaseModel):

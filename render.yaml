@@ -28,5 +28,9 @@ services:
         sync: false
       - key: GOOGLE_REDIRECT_URI # https://<your-render-app>.onrender.com/api/google/callback
         sync: false
+      - key: SMTP_USER           # team Gmail address, for password-reset emails
+        sync: false
+      - key: SMTP_PASSWORD       # that Gmail's App Password (not the normal password)
+        sync: false
       - key: DEFAULT_TIMEZONE
         value: America/Chicago

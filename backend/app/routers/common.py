@@ -1,8 +1,10 @@
+import json
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..models import Course, Event, Syllabus, User
-from ..schemas import EventOut, UserOut
+from ..schemas import CourseIn, CourseOut, EventOut, GradeItem, UserOut
 
 
 def user_out(user: User) -> UserOut:
@@ -19,7 +21,28 @@ def event_out(e: Event) -> EventOut:
     out = EventOut.model_validate(e)
     out.course_code = e.course.code
     out.course_color = e.course.color
+    out.has_study_sheet = bool(e.study_sheet)
     return out
+
+
+def parse_grading(raw: str) -> list[GradeItem]:
+    try:
+        items = json.loads(raw or "[]")
+        return [GradeItem(category=str(i["category"])[:100], weight=str(i["weight"])[:20]) for i in items if i.get("category")]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return []
+
+
+def course_out(c: Course) -> CourseOut:
+    fields = {f: getattr(c, f) or "" for f in CourseIn.model_fields}
+    return CourseOut(
+        **fields,
+        id=c.id,
+        event_count=len(c.events),
+        syllabus_count=len(c.syllabi),
+        grading=parse_grading(c.grading),
+        auto_created=bool(c.auto_created),
+    )
 
 
 def get_course(db: Session, user: User, course_id: int) -> Course:
