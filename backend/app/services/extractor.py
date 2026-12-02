@@ -206,3 +206,45 @@ def _rule_extract(text: str, reference_date: date) -> ExtractionResult:
         summary="Extracted with the built-in rule-based parser (add a free GEMINI_API_KEY for AI extraction). "
         "Please review every item carefully.",
     )
+
+
+# ---------------------------------------------------------------- course names and schools
+
+TERM_LABEL = re.compile(
+    r"^\s*(?:(?:fall|spring|summer|winter|autumn)\s*'?\d{2,4}|\d{2,4}\s*(?:fall|spring|summer|winter|[fsuw])|[fsuw]\s*\d{2,4})\s*$",
+    re.I,
+)
+
+
+def is_term_label(s: str) -> bool:
+    """'F26', '26F', 'Fall 2026', 'S 2027': a term, not a course name (Canvas labels end with one)."""
+    return bool(TERM_LABEL.match(s or ""))
+
+
+def canvas_course_name(label: str) -> str:
+    """'MATH 2418.001 - Linear Algebra - F26' -> 'Linear Algebra'; 'MATH 2418.001 - F26' -> ''."""
+    parts = [p.strip() for p in (label or "").split(" - ")][1:]
+    return " - ".join(p for p in parts if p and not is_term_label(p) and not normalize_code(p) == p.upper())
+
+
+_SCHOOL_ALIASES = {
+    "utd": "university of texas at dallas",
+    "ut dallas": "university of texas at dallas",
+    "univ of texas at dallas": "university of texas at dallas",
+    "the university of texas at dallas": "university of texas at dallas",
+}
+
+
+def school_key(s: str) -> str:
+    """Spelling-insensitive key: 'The University of Texas at Dallas', 'University of Texas at Dallas'
+    and 'UTD' are the same school."""
+    k = re.sub(r"[^a-z0-9 ]+", " ", (s or "").lower())
+    k = re.sub(r"\s+", " ", k).strip()
+    k = _SCHOOL_ALIASES.get(k, k)
+    return re.sub(r"^the ", "", k)
+
+
+def same_school_spelling(existing: list[str], school: str) -> str:
+    """Reuse the spelling the student already has for this school, so courses group together."""
+    key = school_key(school)
+    return next((s for s in existing if s and school_key(s) == key), school)

@@ -19,7 +19,7 @@ from ..schemas import ConfirmIn, SyllabusDetail, SyllabusOut
 from ..ai import review as review_queue
 from ..ai.extraction import extract_syllabus
 from ..services import changes
-from ..services.extractor import NotASyllabus, is_calendar_only, normalize_code
+from ..services.extractor import NotASyllabus, is_calendar_only, is_term_label, normalize_code, same_school_spelling
 from ..services.pdf import BadFile, check_upload, extract_text
 from .common import event_out, get_course, get_syllabus
 
@@ -191,8 +191,14 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
         if made_here and course.id == placeholder_id and extracted.result.course.get("code"):
             applied.add("code")
         for field in ("name", "instructor", "semester", "school", "instructor_email", "location", "meeting_times", "office_hours"):
-            if not getattr(course, field) and result.course.get(field):
-                setattr(course, field, result.course[field][:255])
+            current = getattr(course, field)
+            # A Canvas course can be "named" after its term ("F26"): that isn't a real name.
+            blank = not current or (field == "name" and is_term_label(current))
+            if blank and result.course.get(field):
+                value = result.course[field][:255]
+                if field == "school":  # same spelling as the student's other courses, so they group together
+                    value = same_school_spelling([c.school for c in course.user.courses if c.id != course.id], value)
+                setattr(course, field, value)
                 applied.add(field)
         if not course.description and result.course.get("description"):
             course.description = result.course["description"][:2000]

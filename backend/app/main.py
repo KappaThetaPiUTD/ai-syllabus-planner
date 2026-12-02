@@ -18,6 +18,8 @@ add_missing_columns()  # new columns on an existing database (e.g. Neon)
 encrypt_existing(engine)  # encrypt secrets stored before encryption existed
 from .services.changes import reconcile_everyone  # noqa: E402
 reconcile_everyone()  # fold Canvas copies into syllabus deadlines (copies made before auto-merge)
+from .services.tidy import tidy_courses  # noqa: E402
+tidy_courses()  # term-only course names from Canvas, one spelling per school
 settings.upload_dir.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(

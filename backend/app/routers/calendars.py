@@ -21,7 +21,7 @@ from ..models import Course, Event, User
 from ..schemas import CanvasIn
 from ..security import lookup_hash
 from ..services import changes, ics
-from ..services.extractor import KEYWORDS, is_calendar_only, normalize_code
+from ..services.extractor import KEYWORDS, canvas_course_name, is_calendar_only, normalize_code
 from ..services.insights import local_today
 
 router = APIRouter(prefix="/api/calendars", tags=["calendars"])
@@ -152,7 +152,7 @@ def _import(user: User, db: Session, text: str) -> dict:
         code = _norm_code(label) or _norm_code(title)
         course = by_code.get(code) if code else None
         if course is None:
-            cname = label.split(" - ", 1)[1].strip() if " - " in label else ""
+            cname = canvas_course_name(label)  # "MATH 2418.001 - F26" has no name, only a term
             course = Course(
                 user_id=user.id, code=code or (label[:50] or "Canvas"), name=cname[:255],
                 color=COLORS[(len(courses) + new_courses) % len(COLORS)],
