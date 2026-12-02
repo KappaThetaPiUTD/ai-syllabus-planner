@@ -4,8 +4,12 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
-import { ConfidenceBadge, ErrorBox } from "@/components/ui";
-import { api, EVENT_TYPES, providerName, toISODate, type CalEvent, type EventType, type Syllabus } from "@/lib/api";
+import { ArrowLeft, FileText, Pencil, Plus, Quote, RotateCw } from "lucide-react";
+import CourseForm from "@/components/CourseForm";
+import { buddy } from "@/components/Buddy";
+import Mascot from "@/components/Mascot";
+import { ConfidenceBadge, ErrorBox, Modal } from "@/components/ui";
+import { api, EVENT_TYPES, providerName, toISODate, type CalEvent, type Course, type EventType, type Syllabus } from "@/lib/api";
 
 type Row = CalEvent & { dirty?: boolean; keep: boolean };
 
@@ -20,10 +24,14 @@ export default function ReviewPage() {
   const [showText, setShowText] = useState(false);
   const [filter, setFilter] = useState<"all" | "low">("all");
 
+  const [course, setCourse] = useState<Course | null>(null);
+  const [editingCourse, setEditingCourse] = useState(false);
+
   async function load() {
     try {
       const s = await api<Syllabus>(`/api/syllabi/${id}`);
       setSyl(s);
+      api<Course>(`/api/courses/${s.course_id}`).then(setCourse).catch(() => setCourse(null));
       setRows((s.events ?? []).map((e) => ({ ...e, keep: true })));
     } catch (e) {
       setError((e as Error).message);
@@ -72,6 +80,7 @@ export default function ReviewPage() {
       await api(`/api/syllabi/${id}/confirm`, { method: "POST", json: { event_ids: keepIds } });
       // Manually added rows aren't linked to the syllabus, so confirm them directly.
       for (const r of rows) if (r.keep && r.syllabus_id === null) await api(`/api/events/${r.id}`, { method: "PATCH", json: { confirmed: true } });
+      buddy("done", { text: `Saved ${keepIds.length} deadlines. They're on your calendar now.` });
       router.push("/calendar");
     } catch (e) {
       setError((e as Error).message);
@@ -79,16 +88,26 @@ export default function ReviewPage() {
     }
   }
 
-  async function reprocess() {
-    if (!window.confirm("Re-run extraction? Unconfirmed items from this syllabus will be replaced.")) return;
-    await api(`/api/syllabi/${id}/reprocess`, { method: "POST" });
+  async function reprocess(force = false) {
+    if (!force && !window.confirm("Run extraction again? Items from this syllabus that you haven't confirmed will be replaced.")) return;
+    setError(null);
+    try {
+      await api(`/api/syllabi/${id}/reprocess${force ? "?force=true" : ""}`, { method: "POST" });
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
     setSyl((s) => (s ? { ...s, status: "processing" } : s));
     const poll = setInterval(async () => {
-      const s = await api<Syllabus>(`/api/syllabi/${id}`);
-      if (s.status === "review" || s.status === "failed") {
-        clearInterval(poll);
-        if (s.status === "failed") setError(s.error);
-        load();
+      try {
+        const s = await api<Syllabus>(`/api/syllabi/${id}`);
+        if (s.status === "review" || s.status === "failed" || s.status === "rejected") {
+          clearInterval(poll);
+          if (s.status === "failed") setError(s.error);
+          load();
+        }
+      } catch {
+        /* keep polling */
       }
     }, 1500);
   }
@@ -108,96 +127,163 @@ export default function ReviewPage() {
 
   return (
     <AppShell>
-      <Link href={`/courses/${syl.course_id}`} className="text-sm text-slate-500 hover:text-slate-700">
-        ← Back to course
+      <Link href={`/courses/${syl.course_id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-ink">
+        <ArrowLeft className="h-4 w-4" /> Back to course
       </Link>
-      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="h1">Review extracted deadlines</h1>
-          <p className="muted">
-            📄 {syl.filename} · found {rows.length} items using {providerName(syl.method)}
-            {syl.status === "confirmed" && " · already confirmed"}
+          <h1 className="h1">Check the deadlines</h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[15px] text-ink-soft">
+            <FileText className="h-4 w-4" /> {syl.filename}
+            <span>
+              {rows.length} found by {providerName(syl.method)}
+              {syl.status === "confirmed" && ", already confirmed"}
+            </span>
           </p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-secondary" onClick={() => setShowText((s) => !s)}>
+          <button className="btn-secondary" onClick={() => setShowText((s) => !s)} aria-pressed={showText}>
             {showText ? "Hide" : "Show"} syllabus text
           </button>
-          <button className="btn-secondary" onClick={reprocess}>
-            Re-run extraction
+          <button className="btn-secondary" onClick={() => reprocess()}>
+            <RotateCw className="h-4 w-4" /> Run again
           </button>
         </div>
       </div>
 
-      {syl.status === "processing" && (
-        <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">⏳ Re-running extraction…</div>
-      )}
-      {syl.summary && <div className="mt-4 rounded-lg border border-brand-100 bg-brand-50 p-4 text-sm text-brand-900">🤖 {syl.summary}</div>}
-      <div className="mt-4">
+      <div className="mt-5 space-y-3">
+        {syl.status === "rejected" && (
+          <div className="flex flex-wrap items-center gap-4 rounded-lg border border-hi-deep/40 bg-hi-soft px-4 py-3 text-sm text-[#5C4A00]">
+            <Mascot className="h-10 w-10 shrink-0" mood="sleepy" />
+            <span className="min-w-0 flex-1">
+              <b className="text-ink">This doesn&apos;t look like a syllabus.</b> {syl.error}
+            </span>
+            <button className="btn-secondary" onClick={() => reprocess(true)}>
+              It is a syllabus, read it anyway
+            </button>
+          </div>
+        )}
+        {syl.status === "processing" && (
+          <div className="flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm font-medium text-brand-800">
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand-700 border-t-transparent" /> Reading the syllabus again…
+          </div>
+        )}
+        {course && syl.status !== "rejected" && syl.status !== "processing" && (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-rule bg-white px-4 py-3 text-sm">
+            <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: course.color }} />
+            <div className="min-w-0">
+              <div className="font-bold">
+                {course.code}
+                {course.name && <span className="font-normal text-ink-soft">: {course.name}</span>}
+              </div>
+              <div className="text-ink-soft">
+                {[course.instructor, course.semester, course.school, course.location, course.meeting_times].filter(Boolean).join(", ") ||
+                  "No professor, semester or room found in the syllabus."}
+              </div>
+            </div>
+            <span className="text-xs text-ink-faint">Filled in from the syllabus</span>
+            <button className="btn-ghost ml-auto py-1.5" onClick={() => setEditingCourse(true)}>
+              <Pencil className="h-4 w-4" /> Edit course
+            </button>
+          </div>
+        )}
+        {syl.summary && (
+          <div className="rounded-lg border-l-4 border-ink bg-white px-4 py-3 text-sm text-ink">
+            <b>Summary.</b> {syl.summary}
+          </div>
+        )}
         <ErrorBox message={error} />
       </div>
 
-      <div className={`mt-4 grid gap-6 ${showText ? "lg:grid-cols-2" : ""}`}>
-        <div className="card overflow-hidden p-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 p-4">
-            <div className="flex gap-1 text-sm">
-              <button className={`rounded-md px-3 py-1 ${filter === "all" ? "bg-slate-900 text-white" : "hover:bg-slate-100"}`} onClick={() => setFilter("all")}>
-                All ({rows.length})
+      <div className={`mt-5 grid gap-6 ${showText ? "xl:grid-cols-[1fr_24rem]" : ""}`}>
+        <section className="card p-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-3">
+            <div className="seg">
+              <button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+                All <span className="tabular text-ink-faint">{rows.length}</span>
               </button>
-              <button className={`rounded-md px-3 py-1 ${filter === "low" ? "bg-slate-900 text-white" : "hover:bg-slate-100"}`} onClick={() => setFilter("low")}>
-                Needs checking ({low})
+              <button aria-pressed={filter === "low"} onClick={() => setFilter("low")}>
+                Needs a look <span className="tabular text-ink-faint">{low}</span>
               </button>
             </div>
-            <button className="btn-ghost text-sm" onClick={addRow}>
-              + Add missing item
+            <button className="btn-ghost py-1.5" onClick={addRow}>
+              <Plus className="h-4 w-4" /> Add a missing item
             </button>
           </div>
           {rows.length === 0 ? (
-            <div className="p-10 text-center text-slate-500">
-              No dated items were found. {syl.text_length === 0 && "This PDF has no selectable text — it may be scanned."}
+            <div className="px-6 py-14 text-center text-ink-soft">
+              No dated items were found. {syl.text_length === 0 && "This PDF has no selectable text, so it may be a scan."}
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {shown.map(([r, i]) => (
-                <div key={r.id} className={`p-4 ${r.keep ? "" : "bg-slate-50 opacity-50"} ${r.confidence < 0.7 && r.keep ? "border-l-4 border-l-amber-400" : ""}`}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={r.keep} onChange={(e) => update(i, { keep: e.target.checked })} title="Keep this item" />
-                    <input className="input min-w-[12rem] flex-1 font-medium" value={r.title} onChange={(e) => update(i, { title: e.target.value })} />
-                    <select className="input w-auto capitalize" value={r.type} onChange={(e) => update(i, { type: e.target.value as EventType })}>
-                      {EVENT_TYPES.map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                    <input type="date" className="input w-auto" value={r.due_date} onChange={(e) => update(i, { due_date: e.target.value })} />
-                    <input type="time" className="input w-auto" value={r.due_time?.slice(0, 5) ?? ""} onChange={(e) => update(i, { due_time: e.target.value || null })} />
-                    <ConfidenceBadge value={r.confidence} />
+            <div className="divide-y divide-rule-soft">
+              {shown.map(([r, i]) => {
+                const unsure = r.confidence < 0.7 && r.keep;
+                return (
+                  <div key={r.id} className={`relative px-4 py-4 transition-opacity ${r.keep ? "" : "bg-paper opacity-50"}`}>
+                    {unsure && <span className="absolute inset-y-0 left-0 w-1 bg-hi-deep" aria-hidden />}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[#18203A]"
+                        checked={r.keep}
+                        onChange={(e) => update(i, { keep: e.target.checked })}
+                        aria-label={`Keep ${r.title}`}
+                        title="Keep this item"
+                      />
+                      <input className="input min-w-[12rem] flex-1 font-semibold" value={r.title} onChange={(e) => update(i, { title: e.target.value })} aria-label="Title" />
+                      <select className="input w-auto capitalize" value={r.type} onChange={(e) => update(i, { type: e.target.value as EventType })} aria-label="Type">
+                        {EVENT_TYPES.map((t) => (
+                          <option key={t}>{t}</option>
+                        ))}
+                      </select>
+                      <input type="date" className="input w-auto" value={r.due_date} onChange={(e) => update(i, { due_date: e.target.value })} aria-label="Due date" />
+                      <input type="time" className="input w-auto" value={r.due_time?.slice(0, 5) ?? ""} onChange={(e) => update(i, { due_time: e.target.value || null })} aria-label="Due time" />
+                      <ConfidenceBadge value={r.confidence} />
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2 pl-6">
+                      <input className="input flex-1 py-1.5 text-xs" placeholder="Details or material covered" value={r.description} onChange={(e) => update(i, { description: e.target.value })} />
+                      <input className="input w-24 py-1.5 text-xs" placeholder="Weight" value={r.weight} onChange={(e) => update(i, { weight: e.target.value })} />
+                    </div>
+                    {r.source_text && (
+                      <div className="mt-2 flex gap-1.5 pl-6 text-xs text-ink-soft">
+                        <Quote className="mt-0.5 h-3 w-3 shrink-0 text-ink-faint" />
+                        <span className="italic">{r.source_text}</span>
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-2 pl-6">
-                    <input className="input flex-1 text-xs" placeholder="Details / material covered" value={r.description} onChange={(e) => update(i, { description: e.target.value })} />
-                    <input className="input w-24 text-xs" placeholder="Weight" value={r.weight} onChange={(e) => update(i, { weight: e.target.value })} />
-                  </div>
-                  {r.source_text && <div className="mt-2 pl-6 text-xs italic text-slate-500">Found: “{r.source_text}”</div>}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 p-4">
-            <span className="text-sm text-slate-600">
-              {kept} of {rows.length} items will be saved
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-rule bg-white/95 px-4 py-3 backdrop-blur">
+            <span className="text-sm text-ink-soft">
+              <b className="tabular text-ink">{kept}</b> of {rows.length} will be saved
             </span>
             <button className="btn-primary" disabled={saving} onClick={saveAll}>
-              {saving ? "Saving…" : `Confirm ${kept} deadlines`}
+              {saving ? "Saving…" : `Confirm ${kept} deadline${kept === 1 ? "" : "s"}`}
             </button>
           </div>
-        </div>
+        </section>
 
         {showText && (
-          <div className="card max-h-[80vh] overflow-y-auto">
+          <section className="card max-h-[80vh] overflow-y-auto xl:sticky xl:top-6">
             <h2 className="h2 mb-2">Syllabus text</h2>
-            <pre className="whitespace-pre-wrap text-xs text-slate-700">{syl.text || "(no selectable text)"}</pre>
-          </div>
+            <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-ink-soft">{syl.text || "(no selectable text)"}</pre>
+          </section>
         )}
       </div>
+      <Modal open={editingCourse} onClose={() => setEditingCourse(false)} title="Edit course">
+        {course && (
+          <CourseForm
+            course={course}
+            onCancel={() => setEditingCourse(false)}
+            onSaved={(c) => {
+              setCourse(c);
+              setEditingCourse(false);
+            }}
+          />
+        )}
+      </Modal>
     </AppShell>
   );
 }

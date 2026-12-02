@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import EventForm from "@/components/EventForm";
-import { CourseChip, ErrorBox, Modal, TYPE_STYLES } from "@/components/ui";
-import { api, toISODate, type CalEvent, type Course } from "@/lib/api";
+import { ArrowLeft, CalendarCheck, ChevronLeft, ChevronRight } from "lucide-react";
+import { ErrorBox, Modal, TYPE_STYLES } from "@/components/ui";
+import { api, initialQuery, toISODate, type CalEvent, type Course } from "@/lib/api";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -19,12 +20,25 @@ export default function CalendarPage() {
   const [hidden, setHidden] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ event: CalEvent | null; date?: string } | null>(null);
+  const [focus, setFocus] = useState<string | null>(null); // day picked on the dashboard
 
-  async function load() {
+  async function load(first = false) {
     try {
       const [e, c] = await Promise.all([api<CalEvent[]>("/api/events?confirmed=true"), api<Course[]>("/api/courses")]);
       setEvents(e);
       setCourses(c);
+      // Coming from the dashboard: /calendar?d=2026-12-04&open=12 shows that day (and opens that item).
+      const p = first ? initialQuery() : null;
+      const d = p?.get("d");
+      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        const [y, m] = d.split("-").map(Number);
+        setMonth(new Date(y, m - 1, 1));
+        setFocus(d);
+        const target = e.find((x) => String(x.id) === p?.get("open"));
+        if (target) setEdit({ event: target });
+        window.history.replaceState(null, "", "/calendar");
+        return;
+      }
       // Jump to the first month with deadlines if the current month is empty
       if (e.length && !e.some((x) => x.due_date.slice(0, 7) === toISODate(month).slice(0, 7))) {
         const today = toISODate(new Date());
@@ -37,7 +51,7 @@ export default function CalendarPage() {
     }
   }
   useEffect(() => {
-    load();
+    load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -62,91 +76,117 @@ export default function CalendarPage() {
 
   return (
     <AppShell>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="h1">{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h1>
-        <div className="flex gap-2">
-          <button className="btn-secondary" onClick={() => shift(-1)}>
-            ←
-          </button>
-          <button
-            className="btn-secondary"
-            onClick={() => {
-              const d = new Date();
-              setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
-            }}
-          >
-            Today
-          </button>
-          <button className="btn-secondary" onClick={() => shift(1)}>
-            →
-          </button>
+      <Link href="/dashboard" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-ink">
+        <ArrowLeft className="h-4 w-4" /> Dashboard
+      </Link>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <h1 className="h1">
+          {month.toLocaleDateString(undefined, { month: "long" })} <span className="text-ink-faint">{month.getFullYear()}</span>
+        </h1>
+        <div className="flex flex-wrap gap-2">
+          <div className="flex rounded-lg border border-rule bg-white">
+            <button className="btn-ghost rounded-r-none px-2.5" onClick={() => shift(-1)} aria-label="Previous month">
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              className="btn-ghost rounded-none border-x border-rule"
+              onClick={() => {
+                const d = new Date();
+                setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+              }}
+            >
+              Today
+            </button>
+            <button className="btn-ghost rounded-l-none px-2.5" onClick={() => shift(1)} aria-label="Next month">
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
           <Link href="/settings" className="btn-primary">
-            🔗 Sync to Google
+            <CalendarCheck className="h-4 w-4" /> Sync calendars
           </Link>
         </div>
       </div>
       <ErrorBox message={error} />
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        {courses.map((c) => (
-          <button
-            key={c.id}
-            onClick={() =>
-              setHidden((h) => {
-                const n = new Set(h);
-                n.has(c.id) ? n.delete(c.id) : n.add(c.id);
-                return n;
-              })
-            }
-            className={`rounded-full border px-3 py-1 ${hidden.has(c.id) ? "border-slate-200 opacity-40" : "border-slate-300 bg-white"}`}
-          >
-            <CourseChip code={c.code} color={c.color} />
-          </button>
-        ))}
-      </div>
+      {courses.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-2" aria-label="Show or hide courses">
+          {courses.map((c) => {
+            const off = hidden.has(c.id);
+            return (
+              <button
+                key={c.id}
+                aria-pressed={!off}
+                onClick={() =>
+                  setHidden((h) => {
+                    const n = new Set(h);
+                    if (n.has(c.id)) n.delete(c.id);
+                    else n.add(c.id);
+                    return n;
+                  })
+                }
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold transition ${
+                  off ? "border-rule text-ink-faint line-through" : "border-rule bg-white text-ink hover:border-ink-faint"
+                }`}
+              >
+                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: off ? "#DDE1EA" : c.color }} />
+                {c.code}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      <div className="overflow-x-auto">
-        <div className="min-w-[700px] overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-semibold uppercase text-slate-500">
+      <div className="overflow-x-auto rounded-xl border border-rule bg-white">
+        <div className="min-w-[720px]">
+          <div className="grid grid-cols-7 border-b border-rule">
             {WEEKDAYS.map((d) => (
-              <div key={d} className="py-2">
+              <div key={d} className="px-3 py-2 text-xs font-bold text-ink-soft">
                 {d}
               </div>
             ))}
           </div>
           <div className="grid grid-cols-7">
-            {days.map((d) => {
+            {days.map((d, idx) => {
               const key = toISODate(d);
               const inMonth = d.getMonth() === month.getMonth();
               const list = byDay[key] ?? [];
+              const isToday = key === todayStr;
+              const weekend = idx % 7 >= 5;
               return (
                 <div
                   key={key}
                   onDoubleClick={() => courses.length && setEdit({ event: null, date: key })}
-                  className={`min-h-[110px] border-b border-r border-slate-100 p-1.5 ${inMonth ? "" : "bg-slate-50/60 text-slate-400"}`}
+                  className={`min-h-[118px] border-b border-r border-rule-soft p-1.5 [&:nth-child(7n)]:border-r-0 ${
+                    key === focus ? "bg-brand-50 ring-2 ring-inset ring-brand-500" : !inMonth ? "bg-paper/70" : weekend ? "bg-paper/30" : ""
+                  }`}
                 >
                   <div
-                    className={`mb-1 flex h-6 w-6 items-center justify-center rounded-full text-xs ${
-                      key === todayStr ? "bg-brand-600 font-bold text-white" : ""
+                    className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full font-display text-base font-bold ${
+                      isToday ? "bg-hi text-ink" : inMonth ? "text-ink" : "text-ink-faint/60"
                     }`}
                   >
                     {d.getDate()}
                   </div>
                   <div className="space-y-1">
-                    {list.slice(0, 4).map((e) => (
-                      <button
-                        key={e.id}
-                        onClick={() => setEdit({ event: e })}
-                        title={`${e.course_code}: ${e.title}`}
-                        className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium ${TYPE_STYLES[e.type].bg} ${
-                          TYPE_STYLES[e.type].text
-                        } ${e.completed ? "line-through opacity-50" : ""}`}
-                        style={{ borderLeft: `3px solid ${e.course_color}` }}
-                      >
-                        {e.course_code} · {e.title}
-                      </button>
-                    ))}
-                    {list.length > 4 && <div className="px-1 text-[11px] text-slate-500">+{list.length - 4} more</div>}
+                    {list.slice(0, 4).map((e) => {
+                      const t = TYPE_STYLES[e.type] ?? TYPE_STYLES.other;
+                      return (
+                        <button
+                          key={e.id}
+                          onClick={() => setEdit({ event: e })}
+                          title={`${e.course_code}: ${e.title} (${e.type})`}
+                          className={`flex w-full items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold ${t.bg} ${t.text} ${
+                            e.completed ? "line-through opacity-50" : ""
+                          } hover:brightness-95`}
+                        >
+                          <span className="h-3 w-[3px] shrink-0 rounded-full" style={{ background: e.course_color }} />
+                          <span className="truncate">
+                            <span className="opacity-70">{e.course_code}</span> {e.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {list.length > 4 && <div className="px-1.5 text-[11px] font-semibold text-ink-soft">+{list.length - 4} more</div>}
                   </div>
                 </div>
               );
@@ -154,14 +194,17 @@ export default function CalendarPage() {
           </div>
         </div>
       </div>
-      <p className="muted mt-2">Tip: double-click a day to add a deadline.</p>
 
-      <div className="mt-4 flex flex-wrap gap-3 text-xs">
-        {Object.entries(TYPE_STYLES).map(([t, s]) => (
-          <span key={t} className={`rounded px-2 py-0.5 capitalize ${s.bg} ${s.text}`}>
-            {s.icon} {t}
-          </span>
-        ))}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-soft">
+          {Object.entries(TYPE_STYLES).map(([t, s]) => (
+            <span key={t} className="inline-flex items-center gap-1.5 capitalize">
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: s.hex }} />
+              {t}
+            </span>
+          ))}
+        </div>
+        <p className="text-xs text-ink-faint">Double-click a day to add a deadline.</p>
       </div>
 
       <Modal open={edit !== null} onClose={() => setEdit(null)} title={edit?.event ? "Edit deadline" : "Add deadline"}>

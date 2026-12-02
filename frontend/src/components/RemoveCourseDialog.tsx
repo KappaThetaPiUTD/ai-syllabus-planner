@@ -38,8 +38,8 @@ export default function RemoveCourseDialog({
       {course && (
         <div className="space-y-4 text-sm">
           <ErrorBox message={error} />
-          <p className="text-slate-700">This permanently deletes the course and everything in it:</p>
-          <ul className="list-disc space-y-1 pl-5 text-slate-700">
+          <p className="text-ink">This permanently deletes the course and everything in it:</p>
+          <ul className="list-disc space-y-1 pl-5 text-ink">
             <li>
               <b>{course.event_count}</b> deadline{course.event_count === 1 ? "" : "s"}
             </li>
@@ -48,7 +48,7 @@ export default function RemoveCourseDialog({
             </li>
             {googleConnected && <li>Any of its deadlines you synced to Google Calendar</li>}
           </ul>
-          <p className="font-medium text-red-600">This can&apos;t be undone.</p>
+          <p className="font-medium text-redpen">This can&apos;t be undone.</p>
           <div className="flex justify-end gap-2 pt-2">
             <button className="btn-secondary" onClick={onClose} disabled={busy}>
               Cancel

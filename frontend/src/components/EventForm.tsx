@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { BookOpenCheck } from "lucide-react";
 import { api, EVENT_TYPES, type CalEvent, type Course, type EventType } from "@/lib/api";
 import { ErrorBox } from "./ui";
 
@@ -104,9 +106,19 @@ export default function EventForm({ courses, event, defaultCourseId, defaultDate
         <label className="label">Grade weight (optional)</label>
         <input className="input" value={form.weight} onChange={(e) => set("weight", e.target.value)} placeholder="20%" />
       </div>
+      {event && (event.type === "exam" || event.type === "quiz") && (
+        <Link href={`/study/${event.id}`} className="flex items-center gap-3 rounded-lg border border-rule p-3 text-sm hover:bg-paper">
+          <BookOpenCheck className="h-5 w-5 shrink-0 text-brand-600" />
+          <span className="flex-1">
+            <b>{event.has_study_sheet ? "Open the study sheet" : "Make a study sheet"}</b>
+            <span className="block text-xs text-ink-soft">What it covers, key ideas, practice questions and a study plan.</span>
+          </span>
+        </Link>
+      )}
       {event?.source_text && (
-        <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-          <div className="mb-1 font-semibold uppercase tracking-wide text-slate-400">Found in syllabus</div>“{event.source_text}”
+        <div className="rounded-xl border-l-4 border-hi bg-paper p-3 text-xs text-ink-soft">
+          <div className="mb-1 font-bold text-ink">From the syllabus</div>
+          <span className="italic">{event.source_text}</span>
         </div>
       )}
       <div className="flex items-center justify-between gap-2 pt-2">

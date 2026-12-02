@@ -17,15 +17,28 @@ export interface User {
   google_email: string | null;
 }
 
+export interface GradeItem {
+  category: string;
+  weight: string;
+}
+
 export interface Course {
   id: number;
   code: string;
   name: string;
   instructor: string;
   semester: string;
+  school: string;
+  instructor_email: string;
+  location: string;
+  meeting_times: string;
+  office_hours: string;
+  description: string;
   color: string;
   event_count: number;
   syllabus_count: number;
+  grading: GradeItem[];
+  auto_created: boolean;
 }
 
 export interface CalEvent {
@@ -43,6 +56,8 @@ export interface CalEvent {
   confidence: number;
   confirmed: boolean;
   google_event_id: string | null;
+  external_uid: string | null;
+  has_study_sheet: boolean;
   course_code: string;
   course_color: string;
 }
@@ -51,7 +66,7 @@ export interface Syllabus {
   id: number;
   course_id: number;
   filename: string;
-  status: "uploaded" | "processing" | "review" | "confirmed" | "failed";
+  status: "uploaded" | "processing" | "review" | "confirmed" | "failed" | "rejected";
   method: string;
   summary: string;
   error: string;
@@ -86,6 +101,9 @@ export interface Health {
   ai_enabled: boolean;
   ai_providers: string[];
   google_configured: boolean;
+  google_redirect_ok?: boolean;
+  email_configured?: boolean;
+  limits?: { max_upload_mb: number; max_pdf_pages: number; uploads_per_day: number };
 }
 
 const TOKEN_KEY = "sp_token";
@@ -145,6 +163,28 @@ export async function api<T = unknown>(path: string, options: RequestInit & { js
     throw new ApiError(res.status, msg);
   }
   return res.json() as Promise<T>;
+}
+
+/**
+ * The page's ?query as it was when the page opened. Read it once (pages tidy the address bar
+ * afterwards, and React runs effects twice in development).
+ */
+const firstQuery = new Map<string, URLSearchParams>();
+export function initialQuery(): URLSearchParams {
+  if (typeof window === "undefined") return new URLSearchParams();
+  const key = window.location.pathname;
+  if (!firstQuery.has(key)) {
+    firstQuery.set(key, new URLSearchParams(window.location.search));
+    // forget it after this visit so the next visit reads its own link
+    setTimeout(() => firstQuery.delete(key), 3000);
+  }
+  return firstQuery.get(key)!;
+}
+
+/** Turn "20%" / "20" / "20 percent" into 20, or null. */
+export function pct(w: string): number | null {
+  const m = w.match(/(\d+(?:\.\d+)?)\s*(%|percent|pts?|points)?/i);
+  return m ? Number(m[1]) : null;
 }
 
 // ---------- date helpers ----------
