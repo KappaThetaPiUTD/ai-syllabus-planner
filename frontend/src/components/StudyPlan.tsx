@@ -16,10 +16,10 @@ function BlockRow({ b }: { b: StudyBlock }) {
   const review = b.kind === "review";
   const body = (
     <>
-      <span className="tabular w-[4.5rem] shrink-0 pt-0.5 text-xs font-semibold text-ink-soft">{fmtClock(b.start)}</span>
+      <span className="tabular w-[3.75rem] shrink-0 pt-0.5 text-xs font-semibold text-ink-soft">{fmtClock(b.start)}</span>
       <span className={`w-1 shrink-0 self-stretch rounded-full ${review ? "bg-hi-deep" : "bg-brand-600"}`} aria-hidden />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">
+        <span className="line-clamp-2 block text-sm font-semibold leading-snug">
           {review && <Repeat className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-[#7A6300]" aria-label="Review" />}
           {review ? b.title : `${b.course_code}: ${b.title}`}
         </span>
@@ -82,13 +82,13 @@ export function Shortfalls({ s }: { s: StudySchedule }) {
 }
 
 /** Dashboard card: the next few days of study blocks. */
-export function StudyPlanCard() {
+export function StudyPlanCard({ wide = false }: { wide?: boolean }) {
   const [s, setS] = useState<StudySchedule | null>(null);
   useEffect(() => {
     api<StudySchedule>("/api/schedule?days=7").then(setS).catch(() => setS(null));
   }, []);
   if (!s) return null;
-  const days = Object.entries(groupByDay(s.blocks)).slice(0, 2);
+  const days = Object.entries(groupByDay(s.blocks)).slice(0, wide ? 3 : 2);
   return (
     <section className="card">
       <div className="flex items-baseline justify-between">
@@ -102,7 +102,7 @@ export function StudyPlanCard() {
       {days.length === 0 ? (
         <p className="muted mt-3">Nothing to schedule this week.</p>
       ) : (
-        <div className="-mx-2 mt-3 space-y-3">
+        <div className={wide ? "-mx-2 mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-3" : "-mx-2 mt-3 space-y-3"}>
           {days.map(([day, blocks]) => (
             <DayList key={day} day={day} blocks={blocks} today={s.today} />
           ))}

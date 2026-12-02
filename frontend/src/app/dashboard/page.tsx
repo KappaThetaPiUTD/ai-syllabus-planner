@@ -252,6 +252,8 @@ export default function Dashboard() {
             </section>
           )}
 
+          <StudyPlanCard wide />
+
           <section className="card p-0">
             <div className="flex items-center justify-between px-5 pb-1 pt-4">
               <Link href="/events" className="h2 hover:underline">
@@ -289,6 +291,17 @@ export default function Dashboard() {
               </ul>
             )}
           </section>
+
+          <section className="card">
+            <h2 className="h2">How heavy each week is</h2>
+            <p className="muted mt-0.5">Grade weight times hours of work, spread over the days before each deadline.</p>
+            {stats && <LoadHeatmap weeks={stats.weeks} thisWeek={weekStart} />}
+            {stats && stats.total > 0 && (
+              <p className="mt-4 border-t border-rule-soft pt-3 text-sm text-ink-soft">
+                <b className="tabular text-ink">{stats.completed}</b> of {stats.total} deadlines done this semester.
+              </p>
+            )}
+          </section>
         </div>
 
         <div className="space-y-6">
@@ -317,20 +330,8 @@ export default function Dashboard() {
             </section>
           )}
 
-          <StudyPlanCard />
-
           <PayoffCard />
 
-          <section className="card">
-            <h2 className="h2">How heavy each week is</h2>
-            <p className="muted mt-0.5">Grade weight times hours of work, spread over the days before each deadline.</p>
-            {stats && <LoadHeatmap weeks={stats.weeks} thisWeek={weekStart} />}
-            {stats && stats.total > 0 && (
-              <p className="mt-4 border-t border-rule-soft pt-3 text-sm text-ink-soft">
-                <b className="tabular text-ink">{stats.completed}</b> of {stats.total} deadlines done this semester.
-              </p>
-            )}
-          </section>
 
           <section className="card">
             <div className="mb-3 flex items-center justify-between">

@@ -26,7 +26,7 @@ export function LoadHeatmap({ weeks, thisWeek }: { weeks: Stats["weeks"]; thisWe
   if (weeks.length === 0 || weeks.every((w) => w.heat === 0)) return <p className="muted mt-4">No upcoming graded work.</p>;
   return (
     <>
-      <div className="mt-4 grid grid-cols-6 gap-1.5">
+      <div className="mt-4 grid grid-cols-6 gap-1.5 sm:grid-cols-9 lg:grid-cols-12">
         {weeks.slice(0, 18).map((w) => (
           <Link
             key={w.week_start}
