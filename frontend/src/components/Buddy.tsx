@@ -278,14 +278,14 @@ function Buddy({ pathname, firstName }: { pathname: string; firstName: string })
         const today = toISODate(new Date());
         const [stats, exams] = await Promise.all([
           api<Stats>("/api/events/stats"),
-          api<CalEvent[]>(`/api/events?confirmed=true&completed=false&type=exam&start=${today}`),
+          api<CalEvent[]>(`/api/events?confirmed=true&deadlines=true&completed=false&type=exam&start=${today}`),
         ]);
         const ex = exams[0];
         if (ex && daysUntil(ex.due_date) <= 7)
           say({ text: `${ex.course_code} ${ex.title} is ${relativeDay(ex.due_date).toLowerCase()}. Want a study sheet?`, href: `/study/${ex.id}`, cta: "Make one" }, 9000);
         else if (stats.overdue)
           say({ text: `You have ${stats.overdue} overdue. Finished any of them?`, href: "/events?show=overdue", cta: "Check them off" }, 9000);
-        else if (stats.due_this_week) say({ text: `${stats.due_this_week} things due in the next 7 days. Ask me about any of them.` }, 8000);
+        else if (stats.due_this_week) say({ text: stats.due_this_week === 1 ? "1 thing due in the next 7 days. Ask me about it." : `${stats.due_this_week} things due in the next 7 days. Ask me about any of them.` }, 8000);
         else say({ text: `Hey${firstName ? ` ${firstName}` : ""}! Nothing due this week. Enjoy it.` }, 6000);
       } catch {
         say({ text: "Hey! Click me if you have a question." }, 5000);

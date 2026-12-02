@@ -170,14 +170,15 @@ export default function CalendarPage() {
                   <div className="space-y-1">
                     {list.slice(0, 4).map((e) => {
                       const t = TYPE_STYLES[e.type] ?? TYPE_STYLES.other;
+                      const offList = e.listing !== "deadline"; // calendar only: a school date, or due before it was added
                       return (
                         <button
                           key={e.id}
                           onClick={() => setEdit({ event: e })}
-                          title={`${e.course_code}: ${e.title} (${e.type})`}
-                          className={`flex w-full items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold ${t.bg} ${t.text} ${
-                            e.completed ? "line-through opacity-50" : ""
-                          } hover:brightness-95`}
+                          title={`${e.course_code}: ${e.title} (${offList ? "calendar only" : e.type})`}
+                          className={`flex w-full items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold ${
+                            offList ? "border border-dashed border-rule bg-white text-ink-soft" : `${t.bg} ${t.text}`
+                          } ${e.completed ? "line-through opacity-50" : ""} hover:brightness-95`}
                         >
                           <span className="h-3 w-[3px] shrink-0 rounded-full" style={{ background: e.course_color }} />
                           <span className="truncate">
@@ -204,10 +205,13 @@ export default function CalendarPage() {
             </span>
           ))}
         </div>
-        <p className="text-xs text-ink-faint">Double-click a day to add a deadline.</p>
+        <p className="text-xs text-ink-faint">
+          <span className="mr-1 inline-block h-2.5 w-4 -translate-y-px rounded-sm border border-dashed border-ink-faint align-middle" /> Calendar only (not in
+          your deadlines). Double-click a day to add a deadline.
+        </p>
       </div>
 
-      <Modal open={edit !== null} onClose={() => setEdit(null)} title={edit?.event ? "Edit deadline" : "Add deadline"}>
+      <Modal open={edit !== null} onClose={() => setEdit(null)} title={!edit?.event ? "Add deadline" : edit.event.listing === "deadline" ? "Edit deadline" : "Calendar date"}>
         {edit && (
           <EventForm
             courses={courses}

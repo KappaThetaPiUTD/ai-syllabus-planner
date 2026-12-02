@@ -40,7 +40,7 @@ export default function CourseDetail() {
       const [c, s, e] = await Promise.all([
         api<Course>(`/api/courses/${id}`),
         api<Syllabus[]>(`/api/syllabi?course_id=${id}`),
-        api<CalEvent[]>(`/api/events?course_id=${id}`),
+        api<CalEvent[]>(`/api/events?course_id=${id}&deadlines=true`),
       ]);
       setCourse(c);
       setSyllabi(s);

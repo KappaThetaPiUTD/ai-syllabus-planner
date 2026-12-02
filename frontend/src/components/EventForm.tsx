@@ -50,6 +50,19 @@ export default function EventForm({ courses, event, defaultCourseId, defaultDate
     }
   }
 
+  // Deadlines list or calendar only (see CalEvent.listing).
+  async function setListing(json: Partial<CalEvent>) {
+    if (!event) return;
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await api<CalEvent>(`/api/events/${event.id}`, { method: "PATCH", json }));
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
+  }
+
   async function remove() {
     if (!event) return;
     setSaving(true);
@@ -65,6 +78,36 @@ export default function EventForm({ courses, event, defaultCourseId, defaultDate
   return (
     <form onSubmit={save} className="space-y-4">
       <ErrorBox message={error} />
+      {event?.listing === "earlier" && (
+        <div className="rounded-lg border border-rule bg-paper p-3 text-sm">
+          {event.completed ? (
+            <p>Due before you added it, and marked turned in. It&apos;s on your calendar only.</p>
+          ) : (
+            <>
+              <p>
+                This was due before you added it, so it&apos;s on your calendar only, not in your deadlines.{" "}
+                <b>Haven&apos;t turned it in?</b> Add it to your deadlines and it shows as overdue.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className="btn-primary py-1.5" disabled={saving} onClick={() => setListing({ listing: "deadline", completed: false })}>
+                  Still to do
+                </button>
+                <button type="button" className="btn-secondary py-1.5" disabled={saving} onClick={() => setListing({ completed: true })}>
+                  I turned it in
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {event?.listing === "calendar" && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rule bg-paper p-3 text-sm">
+          <p className="flex-1">A school calendar date, so it&apos;s on your calendar only.</p>
+          <button type="button" className="btn-secondary py-1.5" disabled={saving} onClick={() => setListing({ listing: "deadline" })}>
+            Track it as a deadline
+          </button>
+        </div>
+      )}
       <div>
         <label className="label">Title</label>
         <input className="input" required value={form.title} onChange={(e) => set("title", e.target.value)} placeholder="Exam 1" />
@@ -139,9 +182,22 @@ export default function EventForm({ courses, event, defaultCourseId, defaultDate
       )}
       <div className="flex items-center justify-between gap-2 pt-2">
         {event && onDeleted ? (
-          <button type="button" className="btn-danger" onClick={remove} disabled={saving}>
-            Delete
-          </button>
+          <span className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-danger" onClick={remove} disabled={saving}>
+              Delete
+            </button>
+            {event.listing === "deadline" && (
+              <button
+                type="button"
+                className="btn-ghost px-2 text-sm"
+                title="Keep it on your calendar but out of your deadlines and study plan"
+                onClick={() => setListing({ listing: "calendar" })}
+                disabled={saving}
+              >
+                Calendar only
+              </button>
+            )}
+          </span>
         ) : (
           <span />
         )}

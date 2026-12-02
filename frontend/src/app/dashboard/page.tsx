@@ -71,7 +71,7 @@ export default function Dashboard() {
     try {
       const [s, ev, cs, h] = await Promise.all([
         api<Stats>("/api/events/stats"),
-        api<CalEvent[]>("/api/events?confirmed=true"),
+        api<CalEvent[]>("/api/events?confirmed=true&deadlines=true"),
         api<Course[]>("/api/courses"),
         api<Health>("/api/health"),
       ]);

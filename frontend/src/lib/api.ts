@@ -54,6 +54,9 @@ export interface CalEvent {
   weight: string;
   est_hours: number | null;
   completed: boolean;
+  /** deadline: in the deadlines list too. calendar: a school date (holiday...). earlier: was due
+   *  before the student added it. The last two show on the calendar only. */
+  listing: "deadline" | "calendar" | "earlier";
   source_text: string;
   confidence: number;
   confirmed: boolean;

@@ -44,7 +44,7 @@ export default function ReviewPage() {
       const s = await api<Syllabus>(`/api/syllabi/${id}`);
       setSyl(s);
       api<Course>(`/api/courses/${s.course_id}`).then(setCourse).catch(() => setCourse(null));
-      setRows((s.events ?? []).map((e) => ({ ...e, keep: true })));
+      setRows((s.events ?? []).filter((e) => e.listing === "deadline").map((e) => ({ ...e, keep: true })));
     } catch (e) {
       setError((e as Error).message);
     }

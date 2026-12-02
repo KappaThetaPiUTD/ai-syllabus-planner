@@ -22,11 +22,13 @@ export default function EventsPage() {
   const [show, setShow] = useState<Show>("upcoming");
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<CalEvent | null | "new">(null);
+  const [earlier, setEarlier] = useState<CalEvent[]>([]); // due before the student added them
 
   async function load() {
     try {
-      const [e, c] = await Promise.all([api<CalEvent[]>("/api/events?confirmed=true"), api<Course[]>("/api/courses")]);
-      setEvents(e);
+      const [all, c] = await Promise.all([api<CalEvent[]>("/api/events?confirmed=true"), api<Course[]>("/api/courses")]);
+      setEvents(all.filter((e) => e.listing === "deadline"));
+      setEarlier(all.filter((e) => e.listing === "earlier" && !e.completed));
       setCourses(c);
     } catch (err) {
       setError((err as Error).message);
@@ -142,6 +144,8 @@ export default function EventsPage() {
         </div>
       </div>
 
+      <EarlierItems items={earlier} onChange={load} />
+
       {filtered.length === 0 ? (
         <Empty title="No deadlines match" icon={ListChecks}>
           Try a different filter, or upload a syllabus.
@@ -216,5 +220,56 @@ export default function EventsPage() {
         )}
       </Modal>
     </AppShell>
+  );
+}
+
+/** Work that was due before the student added the syllabus or Canvas. It sits on the calendar only,
+ *  so it doesn't all show as overdue. Anything not turned in yet can be moved to the deadlines. */
+function EarlierItems({ items, onChange }: { items: CalEvent[]; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  if (!items.length) return null;
+  async function set(e: CalEvent, json: Partial<CalEvent>) {
+    setBusy(e.id);
+    try {
+      await api(`/api/events/${e.id}`, { method: "PATCH", json });
+      onChange();
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <section className="mb-6 rounded-xl border border-rule bg-paper px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="flex-1 text-sm">
+          <b>{items.length}</b> {items.length === 1 ? "thing was" : "things were"} due before you added {items.length === 1 ? "it" : "them"}.
+          They&apos;re on your calendar only. Haven&apos;t turned one in? Add it here and it shows as overdue.
+        </p>
+        <button className="btn-secondary py-1.5" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Hide" : "Show them"}
+        </button>
+      </div>
+      {open && (
+        <ul className="mt-3 divide-y divide-rule-soft rounded-lg border border-rule bg-white">
+          {items.map((e) => (
+            <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{e.title}</span>
+                <span className="mt-0.5 flex items-center gap-3 text-xs text-ink-soft">
+                  <CourseChip code={e.course_code} color={e.course_color} />
+                  {fmtDate(e.due_date)}
+                </span>
+              </span>
+              <button className="btn-ghost py-1 text-sm" disabled={busy === e.id} onClick={() => set(e, { completed: true })}>
+                Turned in
+              </button>
+              <button className="btn-primary py-1 text-sm" disabled={busy === e.id} onClick={() => set(e, { listing: "deadline" })}>
+                Still to do
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
