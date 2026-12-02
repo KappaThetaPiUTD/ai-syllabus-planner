@@ -94,3 +94,45 @@ def test_deleting_a_deadline_keeps_its_grade(client, headers, db):
     client.delete(f"/api/events/{ev['id']}", headers=headers)
     [entry] = client.get(f"/api/courses/{cid}/grades", headers=headers).json()["entries"]
     assert entry["id"] == e["id"] and entry["event_id"] is None and entry["score"] == 9
+
+
+PHYS = ('[{"category": "Exams", "weight": "75%"}, {"category": "Online homework", "weight": "15%"}, '
+        '{"category": "Project", "weight": "9%"}, {"category": "Attendance", "weight": "1%"}, '
+        '{"category": "Pretest and Posttest completion", "weight": "2% Bonus"}]')
+
+
+def test_bonus_category_is_on_top_of_100_percent(client, headers, db):
+    """The real PHYS 2325 breakdown: 75 + 15 + 9 + 1 = 100, plus a 2% bonus. No warning, and the
+    bonus adds points instead of shrinking everything to /102."""
+    cid = seed_course(client, headers, db, PHYS)
+    g = client.get(f"/api/courses/{cid}/grades", headers=headers).json()
+    assert g["warnings"] == [] and g["weights_total"] == 100
+    cats = {c["name"]: c for c in g["categories"]}
+    assert cats["Pretest and Posttest completion"]["bonus"] and not cats["Exams"]["bonus"]
+    for name in ("Exams", "Online homework", "Project", "Attendance"):
+        client.post(f"/api/courses/{cid}/grades/entries", headers=headers, json={"category_id": cats[name]["id"], "title": "x", "score": 90})
+    assert client.get(f"/api/courses/{cid}/grades", headers=headers).json()["current"] == 90
+    client.post(f"/api/courses/{cid}/grades/entries", headers=headers,
+                json={"category_id": cats["Pretest and Posttest completion"]["id"], "title": "Pretest", "score": 100})
+    assert client.get(f"/api/courses/{cid}/grades", headers=headers).json()["current"] == 92
+
+
+def test_categories_are_copied_once_and_old_copies_are_folded(client, headers, db):
+    from app.models import GradingCategory
+    from app.services.grades import tidy_categories
+
+    cid = seed_course(client, headers, db, PHYS)
+    client.get(f"/api/courses/{cid}/grades", headers=headers)
+    client.get(f"/api/courses/{cid}/grades/forecast", headers=headers)
+    assert db.query(GradingCategory).filter_by(course_id=cid).count() == 5
+    # copies left by the old race, one holding a grade
+    first = db.query(GradingCategory).filter_by(course_id=cid, name="Exams").one()
+    dup = GradingCategory(course_id=cid, name="Exams", weight=75.0, position=first.position)
+    db.add(dup)
+    db.commit()
+    client.post(f"/api/courses/{cid}/grades/entries", headers=headers, json={"category_id": dup.id, "title": "Exam 1", "score": 80})
+    tidy_categories()
+    db.expire_all()
+    g = client.get(f"/api/courses/{cid}/grades", headers=headers).json()
+    assert len(g["categories"]) == 5 and g["warnings"] == []
+    assert [e["category_id"] for e in g["entries"]] == [first.id]

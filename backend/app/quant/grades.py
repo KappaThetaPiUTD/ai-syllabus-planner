@@ -10,6 +10,8 @@ Notation for one course
                  than all but one). Excused items are left out entirely.
 
 Weights
+    Bonus (extra-credit) categories are not part of the 100%: a bonus category worth b% adds
+    b * cat_b / 100 points on top of the final grade, and never lowers it.
     Known weights are used as given. If some categories have no weight, they share what's left of
     100% equally (or 0 if the known weights already reach 100%). The final grade divides by the
     total weight in play, so weights that don't add to 100 are rescaled instead of capping the grade.
@@ -49,6 +51,7 @@ class GradeCategory:
     weight: float | None  # % of final grade; None = the syllabus didn't say
     items: list[ScoreItem] = field(default_factory=list)
     drop_lowest: int = 0
+    bonus: bool = False  # extra credit on top of the 100%
 
 
 @dataclass
@@ -82,8 +85,8 @@ class WhatIf:
 def effective_weights(cats: list[GradeCategory]) -> tuple[list[float], list[str]]:
     """Fill in missing weights and report anything odd."""
     warnings: list[str] = []
-    known = [c.weight for c in cats if c.weight is not None]
-    missing = [c for c in cats if c.weight is None]
+    known = [c.weight for c in cats if c.weight is not None and not c.bonus]
+    missing = [c for c in cats if c.weight is None and not c.bonus]
     total_known = sum(max(0.0, w) for w in known)
     if any(w < 0 for w in known):
         warnings.append("Some category weights are negative; they were treated as 0.")
@@ -95,8 +98,8 @@ def effective_weights(cats: list[GradeCategory]) -> tuple[list[float], list[str]
             warnings.append("Some categories have no weight and the others already add to 100%, so they count as 0.")
         else:
             warnings.append(f"{len(missing)} categor{'y has' if len(missing) == 1 else 'ies have'} no weight; assumed {share:.1f}% each.")
-    out = [max(0.0, c.weight) if c.weight is not None else share for c in cats]
-    total = sum(out)
+    out = [max(0.0, c.weight or 0.0) if c.bonus else (max(0.0, c.weight) if c.weight is not None else share) for c in cats]
+    total = sum(w for c, w in zip(cats, out) if not c.bonus)
     if cats and not missing and abs(total - 100) > 1.0:
         warnings.append(f"Category weights add up to {total:g}%, not 100%. Grades are rescaled to that total.")
     if cats and total == 0:
@@ -124,22 +127,25 @@ def category_percent(items: list[tuple[float, float]], drop: int) -> float | Non
 
 def summarize(cats: list[GradeCategory]) -> GradeSummary:
     weights, warnings = effective_weights(cats)
-    results, num, den = [], 0.0, 0.0
+    results, num, den, extra = [], 0.0, 0.0, 0.0
     for c, w in zip(cats, weights):
         graded = [(it.earned, it.possible) for it in c.items if it.graded]
         pct = category_percent(graded, c.drop_lowest) if graded else None
         remaining = sum(1 for it in c.items if it.earned is None and not it.excused)
         results.append(CategoryResult(c.name, round(w, 4), None if pct is None else round(pct, 2), len(graded), remaining))
         if pct is not None and w > 0:
-            num += w * pct
-            den += w
-    current = round(num / den, 2) if den > 0 else None
-    return GradeSummary(current, round(sum(c.weight or 0 for c in cats), 4), results, warnings)
+            if c.bonus:
+                extra += w * pct / 100.0
+            else:
+                num += w * pct
+                den += w
+    current = round(num / den + extra, 2) if den > 0 else None
+    return GradeSummary(current, round(sum(c.weight or 0 for c in cats if not c.bonus), 4), results, warnings)
 
 
 def final_grade(cats: list[GradeCategory], weights: list[float], fill: dict[int, list[float]] | float) -> float:
     """Final % if remaining items score `fill` (one % for all, or a list of % per category index)."""
-    num = den = 0.0
+    num = den = extra = 0.0
     for ci, (c, w) in enumerate(zip(cats, weights)):
         if w <= 0:
             continue
@@ -164,9 +170,12 @@ def final_grade(cats: list[GradeCategory], weights: list[float], fill: dict[int,
             pct = category_percent(items, c.drop_lowest)
             if pct is None:
                 continue
+        if c.bonus:
+            extra += w * pct / 100.0
+            continue
         num += w * pct
         den += w
-    return num / den if den > 0 else 0.0
+    return (num / den if den > 0 else 0.0) + extra
 
 
 def what_if(cats: list[GradeCategory], target: float, x_max: float = 100.0, tol: float = 0.01) -> WhatIf:

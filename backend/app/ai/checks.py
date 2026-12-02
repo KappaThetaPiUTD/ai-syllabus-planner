@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from ..quant import default_config, parse_weight
+from ..quant.weights import is_bonus
 from .schema import Extraction
 
 
@@ -31,7 +32,7 @@ def _norm(s: str) -> str:
 def check(ex: Extraction, tolerance: float = 2.0, outlier_days: int = 180) -> tuple[list[Anomaly], float | None]:
     """(anomalies, total of the stated category weights or None if none were stated)."""
     out: list[Anomaly] = []
-    cats = ex.grading.categories
+    cats = [c for c in ex.grading.categories if not is_bonus(c.name, c.weight)]  # extra credit is on top of 100%
     stated = [(c, parse_weight(c.weight)) for c in cats]
     known = [w for _, w in stated if w is not None]
     missing = [c.name for c, w in stated if w is None]

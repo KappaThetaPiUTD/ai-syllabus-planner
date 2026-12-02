@@ -27,6 +27,15 @@ class Category:
     name: str
     weight: float  # % of the final grade
     drop_lowest: int = 0
+    bonus: bool = False  # extra credit: added on top of the grade, not part of the 100%
+
+
+BONUS = re.compile(r"\b(bonus|extra[\s-]*credit)\b", re.I)
+
+
+def is_bonus(name: str, weight_text: str = "") -> bool:
+    """'2% Bonus', 'Extra credit', 'Bonus quizzes': points on top of 100%, not a share of it."""
+    return bool(BONUS.search(f"{name} {weight_text}"))
 
 
 @dataclass(frozen=True)
@@ -70,7 +79,8 @@ def parse_categories(grading: list[dict]) -> list[Category]:
         w = parse_weight(str(g.get("weight", "")))
         name = str(g.get("category", "")).strip()
         if name and w is not None:
-            out.append(Category(name=name, weight=w, drop_lowest=max(0, int(g.get("drop_lowest", 0) or 0))))
+            out.append(Category(name=name, weight=w, drop_lowest=max(0, int(g.get("drop_lowest", 0) or 0)),
+                                bonus=is_bonus(name, str(g.get("weight", "")))))
     return out
 
 

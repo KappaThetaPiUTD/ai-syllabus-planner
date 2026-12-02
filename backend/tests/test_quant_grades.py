@@ -155,3 +155,14 @@ def test_forecast_when_nothing_is_left():
 def test_letter_probabilities_boundaries():
     p = letter_probabilities([90.0, 89.99, 59.9, 100.5], {"A": 90, "B": 80, "F": 0})
     assert p == {"A": 0.5, "B": 0.25, "F": 0.25}
+
+
+def test_bonus_adds_on_top_and_never_lowers():
+    from app.quant.grades import GradeCategory, ScoreItem, summarize, what_if
+
+    cats = [GradeCategory("Exams", 100, [ScoreItem(80)]), GradeCategory("Extra credit", 5, [ScoreItem(None)], bonus=True)]
+    assert summarize(cats).current == 80 and summarize(cats).warnings == []
+    w = what_if(cats, 84)
+    assert w.reachable and w.ceiling == 85  # 80 + 5 bonus at most
+    cats[1].items = [ScoreItem(0)]
+    assert summarize(cats).current == 80  # a zero bonus doesn't hurt

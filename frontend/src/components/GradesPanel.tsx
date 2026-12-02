@@ -11,6 +11,7 @@ interface Cat {
   weight: number | null;
   weight_used: number;
   drop_lowest: number;
+  bonus: boolean;
   percent: number | null;
   graded: number;
   remaining: number;
@@ -59,7 +60,7 @@ export default function GradesPanel({ courseId, color }: { courseId: number; col
   const [whatIf, setWhatIf] = useState<WhatIf | null>(null);
   const [fc, setFc] = useState<Forecast | null>(null);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<{ id?: number; name: string; weight: string; drop_lowest: string }[]>([]);
+  const [draft, setDraft] = useState<{ id?: number; name: string; weight: string; drop_lowest: string; bonus: boolean }[]>([]);
   const [entry, setEntry] = useState({ category_id: "", title: "", score: "", max_score: "100" });
 
   const load = useCallback(async () => {
@@ -99,7 +100,7 @@ export default function GradesPanel({ courseId, color }: { courseId: number; col
   }
 
   function startEdit() {
-    setDraft((g?.categories ?? []).map((c) => ({ id: c.id, name: c.name, weight: c.weight == null ? "" : String(c.weight), drop_lowest: String(c.drop_lowest) })));
+    setDraft((g?.categories ?? []).map((c) => ({ id: c.id, name: c.name, weight: c.weight == null ? "" : String(c.weight), drop_lowest: String(c.drop_lowest), bonus: c.bonus })));
     setEditing(true);
   }
 
@@ -109,7 +110,7 @@ export default function GradesPanel({ courseId, color }: { courseId: number; col
         method: "PUT",
         json: draft
           .filter((d) => d.name.trim())
-          .map((d) => ({ id: d.id, name: d.name.trim(), weight: d.weight === "" ? null : Number(d.weight), drop_lowest: Number(d.drop_lowest) || 0 })),
+          .map((d) => ({ id: d.id, name: d.name.trim(), weight: d.weight === "" ? null : Number(d.weight), drop_lowest: Number(d.drop_lowest) || 0, bonus: d.bonus })),
       });
       setEditing(false);
     });
@@ -174,13 +175,17 @@ export default function GradesPanel({ courseId, color }: { courseId: number; col
                 <input className="input flex-1 py-1.5" placeholder="Category" value={d.name} onChange={(e) => setDraft((x) => x.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
                 <input className="input w-20 py-1.5" placeholder="%" type="number" min="0" max="100" value={d.weight} onChange={(e) => setDraft((x) => x.map((y, j) => (j === i ? { ...y, weight: e.target.value } : y)))} aria-label="Weight %" />
                 <input className="input w-20 py-1.5" placeholder="drop" type="number" min="0" value={d.drop_lowest} onChange={(e) => setDraft((x) => x.map((y, j) => (j === i ? { ...y, drop_lowest: e.target.value } : y)))} aria-label="Drop lowest" title="How many lowest scores are dropped" />
+                <label className="flex items-center gap-1 text-xs text-ink-soft" title="Extra credit: added on top of 100%">
+                  <input type="checkbox" className="accent-[#18203A]" checked={d.bonus} onChange={(e) => setDraft((x) => x.map((y, j) => (j === i ? { ...y, bonus: e.target.checked } : y)))} />
+                  Bonus
+                </label>
                 <button className="btn-ghost p-1.5" onClick={() => setDraft((x) => x.filter((_, j) => j !== i))} aria-label="Remove category">
                   <X className="h-4 w-4" />
                 </button>
               </div>
             ))}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <button className="btn-ghost py-1 text-xs" onClick={() => setDraft((x) => [...x, { name: "", weight: "", drop_lowest: "0" }])}>
+              <button className="btn-ghost py-1 text-xs" onClick={() => setDraft((x) => [...x, { name: "", weight: "", drop_lowest: "0", bonus: false }])}>
                 <Plus className="h-3.5 w-3.5" /> Add category
               </button>
               <div className="flex gap-2">
@@ -192,7 +197,7 @@ export default function GradesPanel({ courseId, color }: { courseId: number; col
                 </button>
               </div>
             </div>
-            <p className="text-xs text-ink-soft">Leave a weight blank if the syllabus doesn&apos;t say; it shares what&apos;s left of 100%.</p>
+            <p className="text-xs text-ink-soft">Leave a weight blank if the syllabus doesn&apos;t say; it shares what&apos;s left of 100%. Tick Bonus for extra credit, which is added on top of 100%.</p>
           </div>
         ) : g.categories.length === 0 ? (
           <p className="muted">No grading breakdown yet. Add categories like &quot;Exams 50%&quot;.</p>
@@ -205,6 +210,7 @@ export default function GradesPanel({ courseId, color }: { courseId: number; col
                     {c.name}
                     <span className="ml-2 font-normal text-ink-soft">
                       {fmt(c.weight_used)}
+                      {c.bonus && " bonus, on top of 100%"}
                       {c.weight == null && " (assumed)"}
                       {c.drop_lowest > 0 && `, drops lowest ${c.drop_lowest}`}
                     </span>

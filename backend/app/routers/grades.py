@@ -53,6 +53,7 @@ def course_grades(course_id: int, user: User = Depends(get_current_user), db: Se
                 "weight": c.weight,
                 "weight_used": r.weight,
                 "drop_lowest": c.drop_lowest,
+                "bonus": bool(c.bonus),
                 "percent": r.percent,
                 "graded": r.graded,
                 "remaining": r.remaining,
@@ -76,10 +77,10 @@ def set_categories(course_id: int, body: list[GradingCategoryIn], user: User = D
             row = existing.get(c.id)
             if row is None:
                 raise HTTPException(400, f"Category {c.id} isn't part of this course.")
-            row.name, row.weight, row.drop_lowest, row.position = c.name, c.weight, c.drop_lowest, i
+            row.name, row.weight, row.drop_lowest, row.position, row.bonus = c.name, c.weight, c.drop_lowest, i, c.bonus
             keep.add(row.id)
         else:
-            db.add(GradingCategory(course_id=course.id, name=c.name, weight=c.weight, drop_lowest=c.drop_lowest, position=i))
+            db.add(GradingCategory(course_id=course.id, name=c.name, weight=c.weight, drop_lowest=c.drop_lowest, position=i, bonus=c.bonus))
     for cid, row in existing.items():
         if cid not in keep:
             for g in row.entries:

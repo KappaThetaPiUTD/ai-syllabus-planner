@@ -152,6 +152,7 @@ class GradingCategory(Base):
     weight: Mapped[float | None] = mapped_column(Float, nullable=True)  # % of final grade; None = not stated
     drop_lowest: Mapped[int] = mapped_column(Integer, default=0)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    bonus: Mapped[bool] = mapped_column(Boolean, default=False)  # extra credit, on top of 100%
 
     course: Mapped[Course] = relationship(back_populates="grading_categories")
     entries: Mapped[list["GradeEntry"]] = relationship(back_populates="category")

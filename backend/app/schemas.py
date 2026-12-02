@@ -156,6 +156,7 @@ class GradingCategoryIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     weight: float | None = Field(None, ge=0, le=100)
     drop_lowest: int = Field(0, ge=0, le=50)
+    bonus: bool = False
 
 
 class GradeEntryIn(BaseModel):
