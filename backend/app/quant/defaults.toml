@@ -59,3 +59,49 @@ prior_strength = 3.0
 simulations = 4000
 # Lowest final % for each letter.
 letters = { A = 90.0, B = 80.0, C = 70.0, D = 60.0, F = 0.0 }
+
+[calibration]
+# Learns how long work really takes this student, per task type, from "how long did it take?"
+# answers. Works on log(actual / estimated): 0 = estimates are right, +0.69 = takes twice as long.
+# Spread of a single answer around the student's true pace (people misremember, tasks vary).
+obs_sd = 0.5
+# How far a student's overall pace is expected to be from the defaults before any data.
+student_prior_sd = 0.4
+# How far one task type can be from the student's overall pace.
+type_prior_sd = 0.3
+# Answers more than this many times off the estimate count as this many times (typos, left it open).
+max_ratio = 5.0
+min_multiplier = 0.33
+max_multiplier = 3.0
+
+[schedule]
+# Study blocks are placed in the student's free time, earliest deadline first.
+min_block_minutes = 30
+max_block_minutes = 120
+step_minutes = 15
+max_hours_per_day = 4.0
+# Max hours on one task per day, so several tasks move forward together.
+max_task_hours_per_day = 2.0
+# Spaced-repetition reviews: minutes per topic, shortest and longest review block.
+review_minutes_per_topic = 10
+min_review_minutes = 15
+max_review_minutes = 45
+# Free time assumed until the student sets theirs ("weekday HH:MM-HH:MM", weekdays mon..sun).
+default_availability = ["mon 18:00-21:00", "tue 18:00-21:00", "wed 18:00-21:00", "thu 18:00-21:00", "sun 14:00-17:00"]
+
+[memory]
+# Forgetting curve R(t) = exp(-t / S): R = chance of recalling a topic t days after the last
+# review, S = its stability in days. Each successful review makes S bigger.
+# S after the first time studying a topic, by how it went.
+first_stability = { forgot = 0.5, hard = 1.0, good = 2.0, easy = 4.0 }
+# S is multiplied by this after a later review (fully only when reviewed at the due point; see memory.py).
+growth = { hard = 1.3, good = 2.5, easy = 3.5 }
+# S is multiplied by this when the topic was forgotten.
+lapse = 0.4
+min_stability = 0.5
+max_stability = 365.0
+# Review when predicted recall falls to this.
+threshold = 0.8
+# Aim for at least this recall on exam day.
+exam_target = 0.9
+max_reviews = 12

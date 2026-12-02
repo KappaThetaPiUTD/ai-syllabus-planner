@@ -7,7 +7,7 @@ w            the task's weight, % of the final grade
 e            elasticity in [0, 1]: how much bigger stakes mean more work. With e = 0.5, a task
              worth 4x the reference takes 2x the hours (square-root growth: big projects take
              longer, but not proportionally longer).
-m            the student's personal multiplier for this type (1.0 until calibration learns it)
+m            the student's personal multiplier for this type (1.0 until quant.calibrate learns it)
 
 Unknown weight -> base(type). Weight 0 (ungraded) -> base(type) * ungraded_factor, since
 ungraded work still takes time. A student's own estimate always wins.
@@ -40,5 +40,5 @@ def task_hours(task: Task, cfg: QuantConfig | None = None, multipliers: dict[str
     """Hours for a task: the student's override if set, else the model (with their multiplier)."""
     if task.hours_override is not None and task.hours_override > 0:
         return float(task.hours_override)
-    m = (multipliers or {}).get(task.type, 1.0)
+    m = (multipliers or {}).get(task.type, task.hours_multiplier)
     return estimate_hours(task.type, task.weight, cfg, m)
