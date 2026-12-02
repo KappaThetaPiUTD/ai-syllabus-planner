@@ -13,8 +13,12 @@ settings = get_settings()
 
 def send(to: str, subject: str, text: str, html: str | None = None) -> None:
     if not settings.email_enabled:
-        # Local development without SMTP: print the message so the link can still be used.
-        log.warning("Email not configured; would send to %s:\n%s\n%s", to, subject, text)
+        if settings.dev_print_emails:
+            # Local development only (DEV_PRINT_EMAILS=1): print so the reset link can be used.
+            print(f"[dev email] {subject}\n{text}", flush=True)
+        else:
+            # Never log the address or body: they hold personal data and a reset token.
+            log.warning("Email not sent: SMTP_USER/SMTP_PASSWORD are not set")
         return
     msg = EmailMessage()
     msg["From"] = settings.mail_from or settings.smtp_user

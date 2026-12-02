@@ -42,7 +42,7 @@ QUOTA_MESSAGE = "The free AI limit for today has been reached. It resets daily; 
 def _err(provider: str, r: httpx.Response) -> LLMError:
     """Short, readable error from an HTTP error response."""
     try:
-        msg = r.json()["error"]["message"]
+        msg = str(r.json()["error"]["message"])[:200]
     except Exception:
         msg = r.text[:150]
     if r.status_code == 429:

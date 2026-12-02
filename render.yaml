@@ -14,6 +14,8 @@ services:
         value: "3.12.10"
       - key: SECRET_KEY
         generateValue: true
+      - key: ENCRYPTION_KEY      # encrypts stored OAuth tokens and Canvas links
+        generateValue: true
       - key: DATABASE_URL        # Neon connection string
         sync: false
       - key: FRONTEND_URL        # e.g. https://ai-syllabus-planner.vercel.app

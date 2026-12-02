@@ -120,7 +120,8 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
             db.commit()
             return
         except Exception as exc:
-            log.exception("Syllabus processing failed")
+            # Only the error type: messages and tracebacks can quote syllabus text (FERPA).
+            log.error("Syllabus %s processing failed (%s)", s.id, type(exc).__name__)
             s.status, s.error = "failed", str(exc)
             db.commit()
             return

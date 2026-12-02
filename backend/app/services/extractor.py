@@ -394,7 +394,7 @@ def extract_events(
         try:
             result = _ai_extract(text, pdf_path, reference_date, course_hint, assume_syllabus=not check_syllabus)
         except Exception as exc:  # fall back rather than fail the upload
-            log.warning("AI extraction failed, falling back to rules: %s", exc)
+            log.warning("AI extraction failed (%s), falling back to rules", type(exc).__name__)
             if not text.strip():
                 raise RuntimeError(f"AI extraction failed and the PDF has no selectable text: {exc}") from exc
             result = _rules_checked(text, reference_date, check_syllabus)

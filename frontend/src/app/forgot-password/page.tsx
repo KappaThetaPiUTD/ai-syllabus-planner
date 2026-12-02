@@ -40,7 +40,7 @@ export default function ForgotPasswordPage() {
           ) : (
             <p className="mt-3 text-ink-soft">
               This server can&apos;t send email yet, so no link was sent. Ask whoever runs the app to set <code>SMTP_USER</code> and{" "}
-              <code>SMTP_PASSWORD</code>. Running it locally? The link is printed in the backend console.
+              <code>SMTP_PASSWORD</code>. Running it locally? Set <code>DEV_PRINT_EMAILS=1</code> and the link is printed in the backend console.
             </p>
           )}
           <Link href="/login" className="btn-secondary mt-8 w-full py-3">

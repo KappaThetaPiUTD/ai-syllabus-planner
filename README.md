@@ -174,6 +174,23 @@ In Google Cloud Console → Credentials → your OAuth client, add the authorize
   "Re-run extraction" won't work on old uploads.
 - Pushing to `main` redeploys both Vercel and Render automatically.
 
+## Privacy and security (FERPA)
+
+- **Encrypted at rest:** Google OAuth tokens, the Canvas feed link and the private calendar-feed token are stored encrypted (Fernet, `app/security.py`). Set `ENCRYPTION_KEY` in production (Render generates one from `render.yaml`); several comma-separated keys rotate. Without it, a key is derived from `SECRET_KEY`. Secrets saved before encryption existed are encrypted automatically on startup.
+- **Feed links** are looked up by a keyed hash, not by the stored token.
+- **Logs never contain** syllabus text, grades, emails or reset links. Tokens, OAuth codes and feed secrets are redacted from every log line, including the access log. Processing errors log only the error type.
+- Local password-reset testing without SMTP: set `DEV_PRINT_EMAILS=1` to print the email to the console.
+
+## Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Tests use a temporary SQLite database with AI and email turned off, so they cost nothing and never touch real data.
+
 ## Notes
 
 - Free-tier AI limits are small (Gemini Flash may allow only a few dozen requests a day). Each syllabus upload uses 1 request and each assistant question uses 1. If you hit the limit, the app falls back automatically.

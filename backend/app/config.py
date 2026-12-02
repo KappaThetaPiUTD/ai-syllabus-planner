@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     # Public URL of this backend, used in calendar feed links. Blank = work it out from the request.
     public_api_url: str = ""
 
+    # Encrypts stored secrets (OAuth tokens, Canvas feed URL). Any long random string; comma-separate
+    # several to rotate (first one encrypts). Falls back to a key derived from SECRET_KEY.
+    encryption_key: str = ""
+    # Local development only: print password-reset emails to the console when SMTP isn't set up.
+    dev_print_emails: bool = False
+
     # Password-reset emails over SMTP. Free option: a team Gmail + an App Password
     # (Google Account -> Security -> 2-Step Verification -> App passwords).
     smtp_host: str = "smtp.gmail.com"

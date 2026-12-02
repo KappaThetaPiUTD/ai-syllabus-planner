@@ -5,6 +5,7 @@ from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
+from .security import EncryptedText
 
 
 class User(Base):
@@ -16,16 +17,19 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
-    # Google Calendar OAuth tokens
-    google_access_token: Mapped[str | None] = mapped_column(Text, nullable=True)
-    google_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Google Calendar OAuth tokens (encrypted at rest)
+    google_access_token: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    google_refresh_token: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
     google_token_expiry: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     google_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    # Private token in the subscribe-able calendar feed URL (Apple Calendar, Outlook, ...)
-    calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    # The student's own Canvas calendar feed (https://<school>.instructure.com/feeds/calendars/user_....ics)
-    canvas_feed_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Private token in the subscribe-able calendar feed URL (Apple Calendar, Outlook, ...).
+    # Stored encrypted (to show the link again) plus a keyed hash (to look the feed up).
+    calendar_token_enc: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    calendar_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True)  # legacy plain column, emptied on startup
+    # The student's own Canvas calendar feed (its URL contains a private token: encrypted)
+    canvas_feed_url: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
 
     courses: Mapped[list["Course"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 

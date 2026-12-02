@@ -5,14 +5,17 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .database import Base, add_missing_columns, engine
+from .security import encrypt_existing, install_log_redaction
 from .services import llm
 from .routers import assistant, auth, calendars, courses, events, google, syllabi
 
 logging.basicConfig(level=logging.INFO)
+install_log_redaction()  # no tokens, OAuth codes or feed secrets in logs
 settings = get_settings()
 
 Base.metadata.create_all(bind=engine)
 add_missing_columns()  # new columns on an existing database (e.g. Neon)
+encrypt_existing(engine)  # encrypt secrets stored before encryption existed
 settings.upload_dir.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(

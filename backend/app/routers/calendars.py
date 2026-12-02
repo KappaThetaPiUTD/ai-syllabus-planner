@@ -19,6 +19,7 @@ from ..config import get_settings
 from ..database import get_db
 from ..models import Course, Event, User
 from ..schemas import CanvasIn
+from ..security import lookup_hash
 from ..services import ics
 from ..services.extractor import KEYWORDS, is_calendar_only, normalize_code
 
@@ -35,17 +36,23 @@ def _base_url(request: Request) -> str:
     return f"{proto}://{host}"
 
 
+def _new_token(user: User) -> None:
+    token = secrets.token_urlsafe(24)
+    user.calendar_token_enc = token
+    user.calendar_token_hash = lookup_hash(token)
+
+
 def _feed_urls(request: Request, user: User) -> dict:
-    if not user.calendar_token:
+    if not user.calendar_token_enc:
         return {"feed_url": None, "webcal_url": None}
-    url = f"{_base_url(request)}/api/calendars/feed/{user.calendar_token}.ics"
+    url = f"{_base_url(request)}/api/calendars/feed/{user.calendar_token_enc}.ics"
     return {"feed_url": url, "webcal_url": re.sub(r"^https?://", "webcal://", url)}
 
 
 @router.get("")
 def status(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not user.calendar_token:  # create the private link on first visit
-        user.calendar_token = secrets.token_urlsafe(24)
+    if not user.calendar_token_enc:  # create the private link on first visit
+        _new_token(user)
         db.commit()
     return {**_feed_urls(request, user), "canvas_connected": bool(user.canvas_feed_url)}
 
@@ -53,14 +60,14 @@ def status(request: Request, user: User = Depends(get_current_user), db: Session
 @router.post("/feed/reset")
 def reset_feed(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """New private link; anyone subscribed to the old one stops getting updates."""
-    user.calendar_token = secrets.token_urlsafe(24)
+    _new_token(user)
     db.commit()
     return _feed_urls(request, user)
 
 
 @router.get("/feed/{token}.ics", include_in_schema=False)
 def feed(token: str, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.calendar_token == token)) if len(token) > 20 else None
+    user = db.scalar(select(User).where(User.calendar_token_hash == lookup_hash(token))) if len(token) > 20 else None
     if user is None:
         raise HTTPException(404, "Calendar not found")
     events = db.scalars(
