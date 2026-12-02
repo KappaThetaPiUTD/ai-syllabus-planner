@@ -3,7 +3,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth import create_token, decode_token, get_current_user
+from ..auth import create_token, decode_token, get_current_user, token_purpose
 from ..config import get_settings
 from ..database import get_db
 from ..models import Course, Event, User
@@ -34,7 +34,19 @@ def auth_url(user: User = Depends(get_current_user)):
 
 @router.get("/callback")
 def callback(code: str | None = None, state: str | None = None, error: str | None = None, db: Session = Depends(get_db)):
-    target = f"{settings.frontend_url}/settings"
+    """One redirect URI for both flows: connecting Google Calendar, and Sign in with Google."""
+    front = settings.frontend_url.rstrip("/")
+    if state and token_purpose(state) == "google_login":
+        if error or not code:
+            return RedirectResponse(f"{front}/login?google=error&reason={error or 'missing_code'}")
+        try:
+            user = gcal.login_with_code(code, db)
+        except gcal.GoogleError:
+            return RedirectResponse(f"{front}/login?google=error&reason=exchange_failed")
+        # Token in the #fragment: it never reaches a server log or the Referer header.
+        return RedirectResponse(f"{front}/login#token={create_token(user.id)}")
+
+    target = f"{front}/settings"
     if error or not code or not state:
         return RedirectResponse(f"{target}?google=error&reason={error or 'missing_code'}")
     try:

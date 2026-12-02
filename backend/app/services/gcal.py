@@ -40,6 +40,52 @@ def build_auth_url(state: str) -> str:
     return f"{AUTH_URL}?{urlencode(params)}"
 
 
+def build_login_url(state: str) -> str:
+    """Sign in with Google: identity only (no calendar access), same redirect URI as the calendar flow."""
+    params = {
+        "client_id": settings.google_client_id,
+        "redirect_uri": settings.google_redirect_uri,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "prompt": "select_account",
+        "state": state,
+    }
+    return f"{AUTH_URL}?{urlencode(params)}"
+
+
+def login_with_code(code: str, db: Session) -> User:
+    """Exchange a sign-in code, then find or create the account with that (verified) Google email."""
+    resp = httpx.post(
+        TOKEN_URL,
+        data={
+            "code": code,
+            "client_id": settings.google_client_id,
+            "client_secret": settings.google_client_secret,
+            "redirect_uri": settings.google_redirect_uri,
+            "grant_type": "authorization_code",
+        },
+        timeout=20,
+    )
+    if resp.status_code != 200:
+        raise GoogleError(f"Token exchange failed: {resp.text[:200]}")
+    info = httpx.get(USERINFO_URL, headers={"Authorization": f"Bearer {resp.json()['access_token']}"}, timeout=20)
+    if info.status_code != 200:
+        raise GoogleError("Couldn't read the Google profile")
+    data = info.json()
+    email = str(data.get("email", "")).lower()
+    if not email or not data.get("email_verified"):
+        raise GoogleError("Google account has no verified email")
+    from sqlalchemy import select
+
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        user = User(email=email, name=str(data.get("name", ""))[:255], password_hash="")
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    return user
+
+
 def exchange_code(user: User, code: str, db: Session) -> None:
     resp = httpx.post(
         TOKEN_URL,

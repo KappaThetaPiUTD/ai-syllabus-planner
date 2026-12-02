@@ -58,3 +58,35 @@ def get_current_user(
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
     return user
+
+
+def _pw_fingerprint(user: User) -> str:
+    # Changes whenever the password changes, so a reset link works only once.
+    return hashlib.sha256((user.password_hash or "none").encode()).hexdigest()[:16]
+
+
+def create_reset_token(user: User, minutes: int = 30) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    payload = {"sub": str(user.id), "purpose": "reset", "pw": _pw_fingerprint(user), "exp": expire}
+    return jwt.encode(payload, settings.secret_key, algorithm="HS256")
+
+
+def read_reset_token(token: str, db: Session) -> User:
+    bad = HTTPException(400, "This reset link is invalid or has expired. Ask for a new one.")
+    try:
+        payload = jwt.decode(token, settings.secret_key, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise bad
+    if payload.get("purpose") != "reset":
+        raise bad
+    user = db.get(User, int(payload["sub"]))
+    if user is None or payload.get("pw") != _pw_fingerprint(user):
+        raise bad
+    return user
+
+
+def token_purpose(token: str) -> str | None:
+    try:
+        return jwt.decode(token, settings.secret_key, algorithms=["HS256"]).get("purpose")
+    except jwt.PyJWTError:
+        return None
