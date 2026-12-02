@@ -110,6 +110,10 @@ class SessionArgs(BaseModel):
     hours: float = Field(3.0, ge=0.5, le=12)
 
 
+class ScheduleArgs(BaseModel):
+    days: int = Field(7, ge=1, le=21)
+
+
 class CourseArgs(BaseModel):
     course: str
 
@@ -176,6 +180,21 @@ def plan_tonight(ctx: AgentContext, a: SessionArgs) -> dict:
     return {"hours_available": a.hours, "plan": [{**asdict(i), "due": i.due.isoformat()} for i in items]}
 
 
+def get_study_schedule(ctx: AgentContext, a: ScheduleArgs) -> dict:
+    from ..services.planner import build_schedule  # late import: planner imports insights, like this module
+
+    s = build_schedule(ctx.user, a.days)
+    for b in s["blocks"]:
+        if b["event_id"]:
+            ctx.seen_event_ids.append(b["event_id"])
+    keep = ("day", "start", "end", "kind", "title", "course_code", "due")
+    return {
+        "free_hours": s["free_hours"], "planned_hours": s["planned_hours"], "using_default_free_time": s["default_availability"],
+        "blocks": [{k: b[k] for k in keep} for b in s["blocks"][:MAX_ITEMS]],
+        "will_not_fit": s["shortfalls"],
+    }
+
+
 def _graded_course(ctx: AgentContext, ref: str):
     c = ctx.course(ref)
     cats = to_quant(c, ensure_categories(ctx.db, c))
@@ -219,6 +238,7 @@ TOOLS: list[Tool] = [
     Tool("get_priorities", "Upcoming work ranked by % of grade per estimated hour.", LimitArgs, get_priorities),
     Tool("get_start_dates", "When to start each upcoming task to finish on time (working backward from deadlines).", LimitArgs, get_start_dates),
     Tool("plan_tonight", "A study plan for the next N hours: overdue first, then due soon, then behind schedule, then best value.", SessionArgs, plan_tonight),
+    Tool("get_study_schedule", "Study blocks placed in the student's free time for the next N days (earliest deadline first, plus spaced reviews before exams), and work that won't fit.", ScheduleArgs, get_study_schedule),
     Tool("get_grades", "Current grade and category averages for one course.", CourseArgs, get_grades, grades=True),
     Tool("grade_what_if", "Score needed on all remaining work in a course to reach a target final grade.", WhatIfArgs, grade_what_if, grades=True),
     Tool("grade_forecast", "Likely final grade range and letter-grade probabilities for a course.", CourseArgs, grade_forecast, grades=True),

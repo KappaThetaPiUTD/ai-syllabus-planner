@@ -26,8 +26,10 @@ def course_categories(course: Course) -> list[Category]:
 
 
 def build_tasks(user: User) -> tuple[list[Task], dict[int, ResolvedWeight]]:
-    """Every confirmed deadline of the student as a Task, with its weight resolved per course."""
+    """Every confirmed deadline of the student as a Task, with its weight resolved per course and
+    the student's learned pace for its type."""
     tasks: list[Task] = []
+    pace = {m.task_type: m.multiplier for m in user.time_multipliers}  # learned by services/calibration
     resolved_all: dict[int, ResolvedWeight] = {}
     for course in user.courses:
         events = [e for e in course.events if e.confirmed]
@@ -45,6 +47,7 @@ def build_tasks(user: User) -> tuple[list[Task], dict[int, ResolvedWeight]]:
                     completed=e.completed,
                     course_id=course.id,
                     course_code=course.code,
+                    hours_multiplier=pace.get(e.type, 1.0),
                 )
             )
     return tasks, resolved_all

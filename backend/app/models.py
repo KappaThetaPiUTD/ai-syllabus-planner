@@ -1,7 +1,7 @@
 """Database tables. Mirrors section 10 of the planning document."""
 from datetime import date, datetime, time
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, Time
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -34,6 +34,9 @@ class User(Base):
     share_grades_with_ai: Mapped[bool] = mapped_column(Boolean, default=False)
 
     courses: Mapped[list["Course"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    time_logs: Mapped[list["TimeLog"]] = relationship(cascade="all, delete-orphan")
+    time_multipliers: Mapped[list["TimeMultiplier"]] = relationship(cascade="all, delete-orphan")
+    availability: Mapped[list["Availability"]] = relationship(cascade="all, delete-orphan", order_by=lambda: [Availability.weekday, Availability.start_minute])
 
 
 class Course(Base):
@@ -66,6 +69,7 @@ class Course(Base):
     )
     grade_entries: Mapped[list["GradeEntry"]] = relationship(back_populates="course", cascade="all, delete-orphan")
     review_items: Mapped[list["ReviewItem"]] = relationship(cascade="all, delete-orphan", overlaps="course")
+    topics: Mapped[list["Topic"]] = relationship(back_populates="course", cascade="all, delete-orphan")
 
 
 class Syllabus(Base):
@@ -182,3 +186,65 @@ class ReviewItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     course: Mapped[Course] = relationship()
+
+
+class TimeLog(Base):
+    """'How long did it take?' One answer per finished deadline, compared with the uncalibrated
+    estimate at the time (so the learned multiplier never feeds back into its own data)."""
+
+    __tablename__ = "time_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), nullable=True, index=True)
+    task_type: Mapped[str] = mapped_column(String(30))
+    estimated_hours: Mapped[float] = mapped_column(Float)
+    actual_hours: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class TimeMultiplier(Base):
+    """The student's learned pace per task type (quant.calibrate), refreshed after each TimeLog."""
+
+    __tablename__ = "time_multipliers"
+    __table_args__ = (UniqueConstraint("user_id", "task_type"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    task_type: Mapped[str] = mapped_column(String(30))
+    multiplier: Mapped[float] = mapped_column(Float, default=1.0)
+    low: Mapped[float] = mapped_column(Float, default=1.0)
+    high: Mapped[float] = mapped_column(Float, default=1.0)
+    samples: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class Availability(Base):
+    """A weekly free block for studying (weekday 0 = Monday; minutes after local midnight)."""
+
+    __tablename__ = "availability"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    weekday: Mapped[int] = mapped_column(Integer)
+    start_minute: Mapped[int] = mapped_column(Integer)
+    end_minute: Mapped[int] = mapped_column(Integer)
+
+
+class Topic(Base):
+    """Something to remember for an exam, with its forgetting-curve state (quant.memory)."""
+
+    __tablename__ = "topics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    stability: Mapped[float | None] = mapped_column(Float, nullable=True)  # days; None = not studied yet
+    last_reviewed: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reviews: Mapped[int] = mapped_column(Integer, default=0)
+    lapses: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    course: Mapped[Course] = relationship(back_populates="topics")
+    event: Mapped[Event | None] = relationship()

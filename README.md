@@ -187,6 +187,12 @@ Pure functions (no database, no network), with the math explained in each module
 | `priority.py` | Upcoming tasks ranked by % of grade per estimated hour | `GET /api/insights/priorities` |
 | `grades.py` | Category % (points-based, drop-lowest by percent, excused and bonus items), missing weights shared out, current grade, and the score needed on remaining work for a target (bisection) | `GET /api/courses/{id}/grades`, `/grades/what-if?target=90` |
 | `forecast.py` | Monte Carlo final grade: per-category Beta draws around a prior-shrunk mean, with shared per-run ability; percentiles and P(letter) | `GET /api/courses/{id}/grades/forecast` |
+| `plan.py` | "What should I do tonight?" for N hours: overdue, due soon, behind schedule, then best value; at most 2 h per task in a first pass | used by the chat agent |
+| `calibrate.py` | The student's own pace per task type from "how long did it take?" answers: a two-level normal model on log(actual / estimate), student-wide then per type, shrunk toward 1 when there's little data | `POST /api/events/{id}/time`, `GET/DELETE /api/pace` |
+| `schedule.py` | Study blocks in weekly free time minus busy times, earliest deadline first, with daily caps (4 h total, 2 h per task); work that won't fit is reported | `GET /api/schedule`, `GET/PUT /api/availability` |
+| `memory.py` | Forgetting curve R = e^(-t/S); reviews when recall falls to 0.8, S grows after each review (less if reviewed too soon), plus a last review the day before the exam | `/api/topics`, `POST /api/topics/{id}/review` |
+
+Busy times reach the scheduler only through `services/busy.py` (`BusySource`). Today it's empty, since free time is what the student enters. Adding a Google `freebusy` source later is one class and one `register()` call, with no scheduler change.
 
 Grades are stored in `grading_categories` and `grade_entries` (scores encrypted at rest). Entries carry a `source` ("manual" today) and `external_id`, so a later Canvas sync can fill the same table.
 

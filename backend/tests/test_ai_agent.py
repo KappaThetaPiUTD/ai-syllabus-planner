@@ -222,3 +222,11 @@ def test_course_without_breakdown_says_so(client, headers, fake):
     client.post("/api/courses", headers=headers, json={"code": "PHIL 1301"})
     r = ask(client, headers, "What do I need to get an A in PHIL 1301?")
     assert "don't have a grading breakdown" in r["answer"] and "out of reach" not in r["answer"]
+
+
+def test_schedule_tool(client, headers, seeded, fake):
+    fake.json_answer = script(call("get_study_schedule", days=7), say(f"Start Homework 6 today; it's due {nice(1)}."))
+    r = ask(client, headers, "When should I work on my homework?")
+    assert r["tools"] == ["get_study_schedule"] and r["verified"]
+    seen = fake.calls[1]["user"]
+    assert "free_hours" in seen and "will_not_fit" in seen
