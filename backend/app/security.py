@@ -72,6 +72,23 @@ class EncryptedText(TypeDecorator):
         return decrypt(value)
 
 
+class EncryptedFloat(TypeDecorator):
+    """A number (e.g. a grade) stored encrypted. Sorting/filtering by it in SQL isn't possible, by design."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else encrypt(repr(float(value)))
+
+    def process_result_value(self, value, dialect):
+        v = decrypt(value)
+        try:
+            return None if v is None else float(v)
+        except ValueError:
+            return None
+
+
 def encrypt_existing(engine) -> int:
     """One-time upgrade: encrypt plain-text secrets left from before encryption. Returns rows changed."""
     from sqlalchemy import text

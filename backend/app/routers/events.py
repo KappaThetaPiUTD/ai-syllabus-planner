@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..config import get_settings
 from ..database import get_db
-from ..models import Course, Event, Syllabus, User
+from ..models import Course, Event, GradeEntry, Syllabus, User
 from ..schemas import EventIn, EventOut, EventUpdate
 from ..quant import weekly_load
 from ..services import gcal, limits, llm, study
@@ -150,6 +150,8 @@ def update_event(
 @router.delete("/{event_id}")
 def delete_event(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     ev = get_event(db, user, event_id)
+    for g in db.scalars(select(GradeEntry).where(GradeEntry.event_id == ev.id)).all():
+        g.event_id = None  # the grade stays; only the link to the deadline goes
     gcal.delete_event(user, ev, db)
     db.delete(ev)
     db.commit()

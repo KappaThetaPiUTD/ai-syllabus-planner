@@ -185,6 +185,10 @@ Pure functions (no database, no network), with the math explained in each module
 | `load.py` | Weekly score = Σ weight × hours × proximity (work spread over the days before each deadline, ramping up), plus a 0-100 heat value | `GET /api/insights/load` |
 | `crunch.py` | Clusters of 2+ high-weight deadlines within 7 days, and a "start by" date per task by scheduling backward from deadlines at N hours/day | `GET /api/insights/crunch` |
 | `priority.py` | Upcoming tasks ranked by % of grade per estimated hour | `GET /api/insights/priorities` |
+| `grades.py` | Category % (points-based, drop-lowest by percent, excused and bonus items), missing weights shared out, current grade, and the score needed on remaining work for a target (bisection) | `GET /api/courses/{id}/grades`, `/grades/what-if?target=90` |
+| `forecast.py` | Monte Carlo final grade: per-category Beta draws around a prior-shrunk mean, with shared per-run ability; percentiles and P(letter) | `GET /api/courses/{id}/grades/forecast` |
+
+Grades are stored in `grading_categories` and `grade_entries` (scores encrypted at rest). Entries carry a `source` ("manual" today) and `external_id`, so a later Canvas sync can fill the same table.
 
 ## Privacy and security (FERPA)
 

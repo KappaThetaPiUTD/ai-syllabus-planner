@@ -136,6 +136,30 @@ class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
 
+class GradingCategoryIn(BaseModel):
+    id: int | None = None  # existing category to update; None = new
+    name: str = Field(min_length=1, max_length=120)
+    weight: float | None = Field(None, ge=0, le=100)
+    drop_lowest: int = Field(0, ge=0, le=50)
+
+
+class GradeEntryIn(BaseModel):
+    category_id: int | None = None
+    event_id: int | None = None
+    title: str = Field(min_length=1, max_length=255)
+    score: float | None = Field(None, ge=0, le=10_000)  # None = not graded yet
+    max_score: float = Field(100.0, ge=0, le=10_000)  # 0 = bonus points
+    excused: bool = False
+
+
+class GradeEntryUpdate(BaseModel):
+    category_id: int | None = None
+    title: str | None = Field(None, min_length=1, max_length=255)
+    score: float | None = Field(None, ge=0, le=10_000)
+    max_score: float | None = Field(None, ge=0, le=10_000)
+    excused: bool | None = None
+
+
 class ForgotIn(BaseModel):
     email: str
 

@@ -8,23 +8,12 @@ import CourseForm from "@/components/CourseForm";
 import RemoveCourseDialog from "@/components/RemoveCourseDialog";
 import { useAuth } from "@/components/AuthProvider";
 import EventForm from "@/components/EventForm";
+import GradesPanel from "@/components/GradesPanel";
 import { ArrowLeft, BookOpenCheck, Clock, FileText, Mail, MapPin, Pencil, Plus, School, Trash2, Upload, User } from "lucide-react";
 import { DateTile, ErrorBox, Modal, TypeBadge } from "@/components/ui";
-import { api, fmtTime, pct, providerName, type CalEvent, type Course, type GradeItem, type Syllabus } from "@/lib/api";
+import { api, fmtTime, providerName, type CalEvent, type Course, type Syllabus } from "@/lib/api";
 
 const STUDY_TYPES = ["exam", "quiz"];
-
-/** Grade breakdown from the syllabus; if it had none, add up the weights on individual items. */
-function breakdown(course: Course, events: CalEvent[]): { items: GradeItem[]; fromItems: boolean } {
-  if (course.grading.length) return { items: course.grading, fromItems: false };
-  const sums: Record<string, number> = {};
-  for (const e of events) {
-    const n = e.weight ? pct(e.weight) : null;
-    if (n !== null && n <= 100) sums[e.type] = (sums[e.type] ?? 0) + n;
-  }
-  const items = Object.entries(sums).map(([t, n]) => ({ category: t[0].toUpperCase() + t.slice(1) + (t.endsWith("s") ? "" : "s"), weight: `${+n.toFixed(1)}%` }));
-  return { items, fromItems: true };
-}
 
 const STATUS: Record<string, [string, string]> = {
   uploaded: ["Uploaded", "bg-rule-soft text-ink-soft"],
@@ -91,7 +80,6 @@ export default function CourseDetail() {
       [School, "School", course.school, null],
     ] as const
   ).filter(([, , v]) => v);
-  const grade = breakdown(course, events);
 
   return (
     <AppShell>
@@ -123,6 +111,7 @@ export default function CourseDetail() {
       </div>
 
       <div className="mt-10 grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <div className="space-y-6">
         <section className="card p-0">
           <div className="flex items-center justify-between px-5 pb-2 pt-5">
             <h2 className="h2">
@@ -166,6 +155,9 @@ export default function CourseDetail() {
           )}
         </section>
 
+        <GradesPanel courseId={course.id} color={course.color} />
+        </div>
+
         <div className="space-y-6">
         <section className="card">
           <h2 className="h2 mb-3">Course info</h2>
@@ -200,31 +192,6 @@ export default function CourseDetail() {
             </>
           )}
         </section>
-
-        {grade.items.length > 0 && (
-          <section className="card">
-            <h2 className="h2">Grade breakdown</h2>
-            {grade.fromItems && <p className="muted mt-0.5">Added up from the weights on each deadline.</p>}
-            <ul className="mt-3 space-y-2.5">
-              {grade.items.map((g) => {
-                const n = pct(g.weight);
-                return (
-                  <li key={g.category}>
-                    <div className="flex justify-between text-sm">
-                      <span>{g.category}</span>
-                      <b className="tabular">{g.weight}</b>
-                    </div>
-                    {n !== null && n <= 100 && (
-                      <div className="mt-1 h-1.5 rounded-full bg-rule-soft">
-                        <div className="h-1.5 rounded-full" style={{ width: `${n}%`, background: course.color }} />
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
 
         <section className="card h-fit">
           <h2 className="h2 mb-3">Syllabi</h2>

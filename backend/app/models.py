@@ -5,7 +5,7 @@ from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
-from .security import EncryptedText
+from .security import EncryptedFloat, EncryptedText
 
 
 class User(Base):
@@ -58,6 +58,10 @@ class Course(Base):
     user: Mapped[User] = relationship(back_populates="courses")
     syllabi: Mapped[list["Syllabus"]] = relationship(back_populates="course", cascade="all, delete-orphan")
     events: Mapped[list["Event"]] = relationship(back_populates="course", cascade="all, delete-orphan")
+    grading_categories: Mapped[list["GradingCategory"]] = relationship(
+        back_populates="course", cascade="all, delete-orphan", order_by="GradingCategory.position"
+    )
+    grade_entries: Mapped[list["GradeEntry"]] = relationship(back_populates="course", cascade="all, delete-orphan")
 
 
 class Syllabus(Base):
@@ -111,3 +115,43 @@ class Event(Base):
 
     course: Mapped[Course] = relationship(back_populates="events")
     syllabus: Mapped[Syllabus | None] = relationship(back_populates="events")
+
+
+class GradingCategory(Base):
+    """A grading category of a course ("Exams 40%, drop lowest 1"). Seeded from the syllabus."""
+
+    __tablename__ = "grading_categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    weight: Mapped[float | None] = mapped_column(Float, nullable=True)  # % of final grade; None = not stated
+    drop_lowest: Mapped[int] = mapped_column(Integer, default=0)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    course: Mapped[Course] = relationship(back_populates="grading_categories")
+    entries: Mapped[list["GradeEntry"]] = relationship(back_populates="category")
+
+
+class GradeEntry(Base):
+    """One graded (or not yet graded) item. Storage is independent of how it was entered:
+    `source` says where it came from ("manual" today, e.g. "canvas" later) and `external_id`
+    lets a sync update the same row instead of duplicating it. The score is encrypted at rest."""
+
+    __tablename__ = "grade_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("grading_categories.id", ondelete="SET NULL"), nullable=True, index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    score: Mapped[float | None] = mapped_column(EncryptedFloat, nullable=True)  # points earned; None = not graded yet
+    max_score: Mapped[float] = mapped_column(Float, default=100.0)
+    excused: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    course: Mapped[Course] = relationship(back_populates="grade_entries")
+    category: Mapped[GradingCategory | None] = relationship(back_populates="entries")

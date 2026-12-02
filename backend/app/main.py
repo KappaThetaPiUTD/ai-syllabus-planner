@@ -7,7 +7,7 @@ from .config import get_settings
 from .database import Base, add_missing_columns, engine
 from .security import encrypt_existing, install_log_redaction
 from .services import llm
-from .routers import assistant, auth, calendars, courses, events, google, insights, syllabi
+from .routers import assistant, auth, calendars, courses, events, google, grades, insights, syllabi
 
 logging.basicConfig(level=logging.INFO)
 install_log_redaction()  # no tokens, OAuth codes or feed secrets in logs
@@ -35,7 +35,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth.router, courses.router, syllabi.router, events.router, google.router, assistant.router, calendars.router, insights.router):
+for r in (auth.router, courses.router, syllabi.router, events.router, google.router, assistant.router, calendars.router, insights.router, grades.router):
     app.include_router(r)
 
 
