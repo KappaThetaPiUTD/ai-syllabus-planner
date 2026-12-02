@@ -1,0 +1,51 @@
+# Defaults for the planner's math. Every number here is a starting guess that per-student
+# calibration (phase 5) will adjust. Task types match the app's event types:
+#   reading, homework (problem sets), lab, project, presentation, quiz, exam (= exam prep), other.
+
+[effort]
+# Typical hours for a task of this type at its reference weight.
+base_hours       = { reading = 1.5, homework = 4.0, lab = 3.0, project = 12.0, presentation = 6.0, quiz = 2.0, exam = 8.0, other = 2.0 }
+# The weight (% of the final grade) at which a task takes exactly base_hours.
+reference_weight = { reading = 1.0, homework = 3.0, lab = 3.0, project = 15.0, presentation = 10.0, quiz = 2.0, exam = 20.0, other = 2.0 }
+# hours = base * (weight / reference) ^ elasticity. 0 = weight doesn't matter, 1 = proportional.
+weight_elasticity = 0.5
+# Ungraded work (weight 0) still takes time: base_hours * this factor.
+ungraded_factor = 0.5
+min_hours = 0.5
+max_hours = 40.0
+
+[weights]
+# % of the final grade assumed for a task when neither the task nor the grading breakdown says.
+default_weight = { reading = 0.5, homework = 3.0, lab = 3.0, project = 15.0, presentation = 8.0, quiz = 2.0, exam = 20.0, other = 1.0 }
+# If the syllabus' categories cover at least this much of the grade and none fits a task, the task is ungraded.
+complete_breakdown_pct = 95.0
+
+# Words that link a grading category to a task type ("Homework & Problem Sets 30%" -> homework).
+[weights.category_keywords]
+exam         = ["exam", "midterm", "final", "test"]
+quiz         = ["quiz"]
+homework     = ["homework", "assignment", "problem set", "pset", "hw", "exercise"]
+project      = ["project"]
+lab          = ["lab"]
+reading      = ["reading", "response", "discussion"]
+presentation = ["presentation", "talk"]
+other        = ["participation", "attendance", "paper", "essay"]
+
+[load]
+# Days before the deadline over which a task's work is spread.
+lead_days = { reading = 2, homework = 5, lab = 4, project = 14, presentation = 7, quiz = 3, exam = 7, other = 3 }
+# Shape of work within that window: 0 = evenly spread, 1 = linearly ramping up toward the deadline.
+ramp = 0.6
+# 0-100 heat: 100 = the heaviest week in view. Set > 0 to use a fixed score as 100 instead.
+heat_reference = 0.0
+
+[crunch]
+# A deadline is "high-weight" at this % of the final grade or more.
+high_weight = 10.0
+# Flag any span of this many days holding at least min_deadlines high-weight deadlines.
+window_days = 7
+min_deadlines = 2
+# Study hours per day assumed when working backward from deadlines to suggest start dates.
+hours_per_day = 3.0
+# Finish this many days before the deadline (time to review/submit).
+buffer_days = 1
