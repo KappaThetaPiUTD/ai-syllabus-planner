@@ -68,7 +68,7 @@ def _rules_answer(question: str, events: list[Event], today: date) -> tuple[str,
         pool = [e for e in pool if e.due_date >= today][:10]
         label = "coming up next"
     if not pool:
-        return f"You have nothing {label}. 🎉", []
+        return f"You have nothing {label}.", []
     lines = [f"Here's what you have {label}:"]
     for e in pool:
         when = e.due_date.strftime("%a %b %d") + (f" at {e.due_time:%I:%M %p}" if e.due_time else "")
@@ -76,17 +76,22 @@ def _rules_answer(question: str, events: list[Event], today: date) -> tuple[str,
     return "\n".join(lines), pool
 
 
-def answer(question: str, events: list[Event], today: date | None = None) -> tuple[str, str, list[Event]]:
+def answer(
+    question: str, events: list[Event], today: date | None = None, allow_ai: bool = True, note: str = ""
+) -> tuple[str, str, list[Event]]:
     today = today or date.today()
     events = sorted(events, key=lambda e: (e.due_date, e.due_time.isoformat() if e.due_time else ""))
-    if not settings.ai_enabled:
+    if not settings.ai_enabled or not allow_ai:
         text, related = _rules_answer(question, events, today)
-        return text, "rules", related
+        return (f"{text}\n\n{note}" if note else text), "rules", related
 
     payload = json.dumps([_event_dict(e) for e in events], indent=0)
     prompt = f"Today is {today:%A, %Y-%m-%d}.\n\n<events>\n{payload}\n</events>\n\nQuestion: {question}"
     try:
         text, provider = llm.generate_text(SYSTEM, prompt)
+    except llm.QuotaError:
+        text, related = _rules_answer(question, events, today)
+        return f"{text}\n\n{llm.QUOTA_MESSAGE}", "rules", related
     except llm.LLMError:
         text, related = _rules_answer(question, events, today)
         return text, "rules", related

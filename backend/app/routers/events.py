@@ -1,17 +1,49 @@
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends
+import json
+import re
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
+from ..config import get_settings
 from ..database import get_db
-from ..models import Course, Event, User
+from ..models import Course, Event, Syllabus, User
 from ..schemas import EventIn, EventOut, EventUpdate
-from ..services import gcal
+from ..services import gcal, limits, llm, study
 from .common import event_out, get_course, get_event
 
 router = APIRouter(prefix="/api/events", tags=["events"])
+settings = get_settings()
+
+# Things that simply happen on their date. Homework is NOT here: it can really be overdue.
+AUTO_CHECK_TYPES = ("exam", "quiz", "presentation")
+
+
+def auto_check(db: Session, user: User) -> None:
+    """Mark past exams/quizzes/presentations done, once. If the student unticks one, it stays unticked."""
+    q = (
+        select(Event)
+        .join(Course)
+        .where(
+            Course.user_id == user.id,
+            Event.confirmed == True,  # noqa: E712
+            Event.completed == False,  # noqa: E712
+            Event.auto_checked == False,  # noqa: E712
+            Event.type.in_(AUTO_CHECK_TYPES),
+            Event.due_date < date.today(),
+        )
+    )
+    changed = False
+    for ev in db.scalars(q).all():
+        ev.completed = True
+        ev.auto_checked = True
+        changed = True
+    if changed:
+        db.commit()
 
 
 @router.get("", response_model=list[EventOut])
@@ -25,6 +57,7 @@ def list_events(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    auto_check(db, user)
     q = select(Event).join(Course).where(Course.user_id == user.id)
     if start:
         q = q.where(Event.due_date >= start)
@@ -45,6 +78,7 @@ def list_events(
 @router.get("/stats")
 def stats(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Dashboard numbers + the 'workload view' (events per week)."""
+    auto_check(db, user)
     events = db.scalars(select(Event).join(Course).where(Course.user_id == user.id, Event.confirmed == True)).all()  # noqa: E712
     today = date.today()
     week_end = today + timedelta(days=7)
@@ -63,7 +97,7 @@ def stats(user: User = Depends(get_current_user), db: Session = Depends(get_db))
         "completed": sum(e.completed for e in events),
         "due_this_week": sum(today <= e.due_date <= week_end and not e.completed for e in events),
         "overdue": sum(e.due_date < today and not e.completed for e in events),
-        "upcoming_exams": sum(e.type == "exam" and e.due_date >= today for e in events),
+        "upcoming_exams": sum(e.type == "exam" and e.due_date >= today and not e.completed for e in events),
         "needs_review": pending is not None,
         "weeks": sorted(weeks.values(), key=lambda w: w["week_start"]),
     }
@@ -89,6 +123,8 @@ def update_event(
         get_course(db, user, changes["course_id"])
     for k, v in changes.items():
         setattr(ev, k, v)
+    if "completed" in changes:
+        ev.auto_checked = True  # the student decided; don't auto-tick it again
     # An edit by the student counts as a review.
     if set(changes) - {"completed", "confirmed"}:
         ev.confidence = 1.0
@@ -111,3 +147,58 @@ def delete_event(event_id: int, user: User = Depends(get_current_user), db: Sess
     db.delete(ev)
     db.commit()
     return {"ok": True}
+
+
+def _sheet(ev: Event) -> tuple[dict | None, str]:
+    """(structured sheet, legacy markdown). Sheets made before the JSON format are plain markdown."""
+    raw = (ev.study_sheet or "").strip()
+    if raw.startswith("{"):
+        try:
+            return json.loads(raw), ""
+        except ValueError:
+            return None, ""
+    return None, raw
+
+
+@router.get("/{event_id}/study-sheet")
+def get_study_sheet(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ev = get_event(db, user, event_id)
+    sheet, markdown = _sheet(ev)
+    return {"sheet": sheet, "markdown": markdown, "event": event_out(ev)}
+
+
+@router.post("/{event_id}/study-sheet")
+def make_study_sheet(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Write a study sheet for an exam/quiz from what the syllabus says it covers."""
+    ev = get_event(db, user, event_id)
+    if not settings.ai_enabled:
+        raise HTTPException(400, "Study sheets need AI. Add a free GEMINI_API_KEY to the backend.")
+    limits.take("study", user.id, settings.study_sheets_per_day, "study sheets")
+    syl = ev.syllabus or db.scalar(
+        select(Syllabus).where(Syllabus.course_id == ev.course_id, Syllabus.text != "").order_by(Syllabus.uploaded_at.desc()).limit(1)
+    )
+    try:
+        data, _ = llm.generate_json(study.SYSTEM, study.prompt(ev, syl.text if syl else ""), study.SCHEMA)
+    except llm.QuotaError as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except llm.LLMError as exc:
+        raise HTTPException(502, f"The AI couldn't write the study sheet right now. Try again in a minute. ({str(exc)[:120]})") from exc
+    sheet = study.clean(data, ev)
+    ev.study_sheet = json.dumps(sheet)
+    db.commit()
+    return {"sheet": sheet, "markdown": "", "event": event_out(ev)}
+
+
+@router.get("/{event_id}/study-sheet.tex")
+def study_sheet_tex(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The study sheet as a LaTeX document (compiles in Overleaf or any TeX install)."""
+    ev = get_event(db, user, event_id)
+    sheet, _ = _sheet(ev)
+    if sheet is None:
+        raise HTTPException(404, "Make the study sheet first.")
+    name = re.sub(r"[^A-Za-z0-9]+", "-", f"{ev.course.code} {ev.title}").strip("-").lower() or "study-sheet"
+    return Response(
+        study.to_latex(sheet, ev),
+        media_type="application/x-tex; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}.tex"'},
+    )

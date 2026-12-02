@@ -9,21 +9,14 @@ from ..database import get_db
 from ..models import Course, User
 from ..schemas import CourseIn, CourseOut
 from ..services import gcal
-from .common import get_course
+from .common import course_out, get_course
 
 router = APIRouter(prefix="/api/courses", tags=["courses"])
 
 
-def course_out(c: Course) -> CourseOut:
-    out = CourseOut.model_validate(c)
-    out.event_count = len(c.events)
-    out.syllabus_count = len(c.syllabi)
-    return out
-
-
 @router.get("", response_model=list[CourseOut])
 def list_courses(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    courses = db.scalars(select(Course).where(Course.user_id == user.id).order_by(Course.code)).all()
+    courses = db.scalars(select(Course).where(Course.user_id == user.id).order_by(Course.school, Course.code)).all()
     return [course_out(c) for c in courses]
 
 
