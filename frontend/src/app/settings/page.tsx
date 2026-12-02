@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CalendarCheck, Check, Copy, GraduationCap, RefreshCw, Rss } from "lucide-react";
 import AppShell from "@/components/AppShell";
@@ -21,6 +22,7 @@ interface CanvasResult {
   created: number;
   updated: number;
   courses_created: number;
+  to_check: number;
 }
 
 function Section({ icon: Icon, title, sub, children }: { icon: typeof Rss; title: string; sub: string; children: React.ReactNode }) {
@@ -48,6 +50,7 @@ export default function CalendarSyncPage() {
   const [events, setEvents] = useState<CalEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [toCheck, setToCheck] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [canvasUrl, setCanvasUrl] = useState("");
@@ -142,6 +145,7 @@ export default function CalendarSyncPage() {
     run("canvas", async () => {
       const r = await api<CanvasResult>("/api/calendars/canvas", { method: "POST", json: { feed_url: canvasUrl } });
       setCanvasUrl("");
+      setToCheck(r.to_check);
       setNotice(`Canvas connected: ${r.created} deadlines imported${r.courses_created ? `, ${r.courses_created} new courses added` : ""}.`);
       load();
     });
@@ -150,6 +154,7 @@ export default function CalendarSyncPage() {
   const syncCanvas = () =>
     run("canvas", async () => {
       const r = await api<CanvasResult>("/api/calendars/canvas/sync", { method: "POST" });
+      setToCheck(r.to_check);
       setNotice(`Canvas updated: ${r.created} new, ${r.updated} checked.`);
       load();
     });
@@ -291,7 +296,12 @@ export default function CalendarSyncPage() {
         </Section>
 
         {/* ---------- Canvas ---------- */}
-        <Section icon={GraduationCap} title="Canvas" sub="Import assignments, quizzes and exams from Canvas. Courses are matched by course code, and new ones are added.">
+        <Section icon={GraduationCap} title="Canvas" sub="Import assignments, quizzes and exams from Canvas. Courses are matched by course code, and new ones are added. When Canvas and your syllabus disagree, you choose which is right.">
+          {toCheck > 0 && (
+            <Link href="/changes" className="mb-3 block rounded-lg border border-hi-deep/40 bg-hi-soft px-3 py-2 text-sm font-semibold text-[#5C4A00]">
+              Canvas and your syllabus disagree on {toCheck} thing{toCheck === 1 ? "" : "s"}. Check them
+            </Link>
+          )}
           {cal?.canvas_connected ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="mr-auto flex items-center gap-2 text-sm">

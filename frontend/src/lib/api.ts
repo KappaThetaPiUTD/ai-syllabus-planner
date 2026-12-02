@@ -372,3 +372,55 @@ export function fmtMinutes(min: number): string {
   const m = Math.round(min % 60);
   return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`;
 }
+
+// ---------------------------------------------------------------- changes and study materials (phase 6)
+
+export interface ProposedChange {
+  id: number;
+  source: "canvas" | "message";
+  kind: "duplicate" | "date" | "time" | "weight" | "cancelled" | "new_item" | "location";
+  status: "pending" | "done" | "ignored" | "stale";
+  resolution: string;
+  message: string;
+  evidence: string;
+  confidence: number;
+  old_value: string;
+  new_value: string;
+  event_id: number | null;
+  event_title: string | null;
+  course_id: number | null;
+  course_code: string | null;
+  options: { key: string; label: string }[];
+  created_at: string;
+}
+
+export interface DetectResult {
+  method: string;
+  found: number;
+  changes: ProposedChange[];
+  already_known: number;
+  unconfirmed: string[];
+}
+
+export interface StudyItem {
+  id: number;
+  kind: "card" | "question";
+  prompt: string;
+  answer: string;
+  choices: string[];
+  explanation: string;
+  source: string;
+  topic_id: number | null;
+  topic: string | null;
+  reviews: number;
+  next_review: string;
+  due: boolean;
+}
+
+export interface MaterialsResult {
+  items: StudyItem[];
+  dropped: number;
+  suggested_topics: string[];
+  notes_truncated: boolean;
+  method: string;
+}

@@ -9,6 +9,7 @@ import { buddy } from "@/components/Buddy";
 import Markdown from "@/components/Markdown";
 import Mascot from "@/components/Mascot";
 import TopicsPanel from "@/components/TopicsPanel";
+import MaterialsPanel from "@/components/MaterialsPanel";
 import { Formula, MathText } from "@/components/MathText";
 import { CourseChip, DateTile, ErrorBox, TypeBadge } from "@/components/ui";
 import { api, API_URL, daysUntil, fmtDate, getToken, toISODate, type CalEvent } from "@/lib/api";
@@ -478,6 +479,7 @@ export default function StudySheetPage() {
         </div>
       )}
       {event && days >= 0 && <TopicsPanel event={event} />}
+      {event && days >= 0 && <MaterialsPanel event={event} />}
     </AppShell>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CalendarCheck, CalendarClock, LayoutDashboard, Library, LogOut, Menu, Upload, X } from "lucide-react";
+import { CalendarCheck, CalendarClock, GitCompareArrows, LayoutDashboard, Library, LogOut, Menu, Upload, X } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import Logo, { LogoMark } from "./Logo";
 import TimePrompt from "./TimePrompt";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "/plan", label: "Study plan", Icon: CalendarClock },
   { href: "/courses", label: "Courses", Icon: Library },
   { href: "/upload", label: "Upload syllabus", Icon: Upload },
+  { href: "/changes", label: "Changes to check", Icon: GitCompareArrows },
   { href: "/settings", label: "Calendar sync", Icon: CalendarCheck },
 ];
 

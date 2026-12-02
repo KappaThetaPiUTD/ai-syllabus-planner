@@ -7,6 +7,7 @@ import AppShell from "@/components/AppShell";
 import { buddy } from "@/components/Buddy";
 import { askTime } from "@/components/TimePrompt";
 import { StudyPlanCard } from "@/components/StudyPlan";
+import ChangesBanner from "@/components/ChangesBanner";
 import { CrunchBanner, LoadHeatmap, PayoffCard } from "@/components/Insights";
 import { useAuth } from "@/components/AuthProvider";
 import { CourseChip, DateTile, Empty, ErrorBox, PageHeader, TYPE_STYLES, TypeBadge } from "@/components/ui";
@@ -163,6 +164,7 @@ export default function Dashboard() {
 
       <div className="space-y-3 empty:hidden">
         <ErrorBox message={error} />
+        <ChangesBanner />
         <CrunchBanner />
         {health && !health.ai_enabled && (
           <div className="rounded-lg border border-hi-deep/40 bg-hi-soft px-4 py-3 text-sm text-[#5C4A00]">
