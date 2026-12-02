@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, BookOpenCheck, Check, ScanSearch, Upload } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { buddy } from "@/components/Buddy";
+import { CrunchBanner, LoadHeatmap, PayoffCard } from "@/components/Insights";
 import { useAuth } from "@/components/AuthProvider";
 import { CourseChip, DateTile, Empty, ErrorBox, PageHeader, TYPE_STYLES, TypeBadge } from "@/components/ui";
 import { api, daysUntil, fmtDate, fmtTime, relativeDay, toISODate, type CalEvent, type Course, type Health, type Stats } from "@/lib/api";
@@ -123,7 +124,6 @@ export default function Dashboard() {
   const weekCount = Object.values(byDay).flat().filter((e) => !e.completed).length;
   const weekExams = Object.values(byDay).flat().filter((e) => e.type === "exam" && !e.completed).length;
 
-  const maxLoad = Math.max(1, ...(stats?.weeks.map((w) => w.load) ?? [1]));
   const first = user?.name?.split(" ")[0];
   const todayLabel = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
@@ -158,6 +158,7 @@ export default function Dashboard() {
 
       <div className="space-y-3 empty:hidden">
         <ErrorBox message={error} />
+        <CrunchBanner />
         {health && !health.ai_enabled && (
           <div className="rounded-lg border border-hi-deep/40 bg-hi-soft px-4 py-3 text-sm text-[#5C4A00]">
             AI extraction is off, so the built-in rule-based parser is used. To turn AI on, add a free <code className="font-semibold">GEMINI_API_KEY</code>{" "}
@@ -309,41 +310,12 @@ export default function Dashboard() {
             </section>
           )}
 
+          <PayoffCard />
+
           <section className="card">
-            <h2 className="h2">Workload by week</h2>
-            <p className="muted mt-0.5">Exams and projects count extra.</p>
-            {!stats || stats.weeks.length === 0 ? (
-              <p className="muted mt-4">No confirmed deadlines yet.</p>
-            ) : (
-              <>
-                <div className="mt-5 flex h-28 items-end gap-1">
-                  {stats.weeks.map((w) => {
-                    const now = w.week_start === weekStart;
-                    const heavy = w.load / maxLoad > 0.7;
-                    return (
-                      <Link
-                        href={`/calendar?d=${w.week_start}`}
-                        key={w.week_start}
-                        className="flex h-full flex-1 flex-col justify-end hover:opacity-80"
-                        title={`Week of ${fmtDate(w.week_start, { month: "short", day: "numeric" })}: ${w.count} items, ${w.exams} exams`}
-                      >
-                        <div
-                          className={`w-full rounded-t-[2px] ${now ? "bg-hi-deep" : heavy ? "bg-redpen" : "bg-ink/80"}`}
-                          style={{ height: `${Math.max(6, (w.load / maxLoad) * 100)}%` }}
-                        />
-                      </Link>
-                    );
-                  })}
-                </div>
-                <div className="mt-2 flex justify-between text-[11px] text-ink-faint">
-                  <span>{fmtDate(stats.weeks[0].week_start, { month: "short", day: "numeric" })}</span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-sm bg-hi-deep" /> this week
-                    <span className="ml-2 h-2 w-2 rounded-sm bg-redpen" /> heavy
-                  </span>
-                </div>
-              </>
-            )}
+            <h2 className="h2">How heavy each week is</h2>
+            <p className="muted mt-0.5">Grade weight times hours of work, spread over the days before each deadline.</p>
+            {stats && <LoadHeatmap weeks={stats.weeks} thisWeek={weekStart} />}
             {stats && stats.total > 0 && (
               <p className="mt-4 border-t border-rule-soft pt-3 text-sm text-ink-soft">
                 <b className="tabular text-ink">{stats.completed}</b> of {stats.total} deadlines done this semester.

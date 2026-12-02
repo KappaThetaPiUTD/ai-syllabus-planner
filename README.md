@@ -174,6 +174,18 @@ In Google Cloud Console → Credentials → your OAuth client, add the authorize
   "Re-run extraction" won't work on old uploads.
 - Pushing to `main` redeploys both Vercel and Render automatically.
 
+## Planner math (`backend/app/quant/`)
+
+Pure functions (no database, no network), with the math explained in each module's docstring. Defaults live in `app/quant/defaults.toml`.
+
+| Module | What it does | Endpoint |
+|---|---|---|
+| `weights.py` | % of grade per task: explicit weight, else its grading category (shared by the items in it; drop-lowest keeps the expected share), else ungraded/default | `GET /api/insights/tasks` |
+| `effort.py` | Hours per task: `base(type) * (weight / ref)^0.5`, clipped; the student's own estimate wins | `GET /api/insights/tasks` |
+| `load.py` | Weekly score = Σ weight × hours × proximity (work spread over the days before each deadline, ramping up), plus a 0-100 heat value | `GET /api/insights/load` |
+| `crunch.py` | Clusters of 2+ high-weight deadlines within 7 days, and a "start by" date per task by scheduling backward from deadlines at N hours/day | `GET /api/insights/crunch` |
+| `priority.py` | Upcoming tasks ranked by % of grade per estimated hour | `GET /api/insights/priorities` |
+
 ## Privacy and security (FERPA)
 
 - **Encrypted at rest:** Google OAuth tokens, the Canvas feed link and the private calendar-feed token are stored encrypted (Fernet, `app/security.py`). Set `ENCRYPTION_KEY` in production (Render generates one from `render.yaml`); several comma-separated keys rotate. Without it, a key is derived from `SECRET_KEY`. Secrets saved before encryption existed are encrypted automatically on startup.

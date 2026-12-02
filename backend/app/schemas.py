@@ -68,6 +68,7 @@ class EventIn(BaseModel):
     due_time: time | None = None
     description: str = ""
     weight: str = ""
+    est_hours: float | None = Field(None, gt=0, le=200)
     completed: bool = False
     confirmed: bool = True
 
@@ -79,6 +80,7 @@ class EventUpdate(BaseModel):
     due_time: time | None = None
     description: str | None = None
     weight: str | None = None
+    est_hours: float | None = Field(None, gt=0, le=200)
     completed: bool | None = None
     confirmed: bool | None = None
     course_id: int | None = None
@@ -95,6 +97,7 @@ class EventOut(BaseModel):
     due_time: time | None
     description: str
     weight: str
+    est_hours: float | None = None
     completed: bool
     source_text: str
     confidence: float

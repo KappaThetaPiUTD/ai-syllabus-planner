@@ -51,6 +51,7 @@ export interface CalEvent {
   due_time: string | null; // HH:MM:SS
   description: string;
   weight: string;
+  est_hours: number | null;
   completed: boolean;
   source_text: string;
   confidence: number;
@@ -84,7 +85,36 @@ export interface Stats {
   overdue: number;
   upcoming_exams: number;
   needs_review: boolean;
-  weeks: { week_start: string; count: number; exams: number; load: number }[];
+  weeks: { week_start: string; count: number; exams: number; load: number; hours: number; heat: number }[];
+}
+
+export interface StartSuggestion {
+  task_id: number;
+  title: string;
+  due: string;
+  hours: number;
+  start_by: string;
+  late_by_days: number;
+}
+
+export interface Crunch {
+  start: string;
+  end: string;
+  task_ids: number[];
+  tasks: { id: number; title: string; course_code: string }[];
+  total_weight: number;
+  total_hours: number;
+  suggestions: StartSuggestion[];
+}
+
+export interface Priority {
+  task_id: number;
+  title: string;
+  course_code: string;
+  due: string;
+  weight: number;
+  hours: number;
+  points_per_hour: number;
 }
 
 export const PROVIDER_NAMES: Record<string, string> = {

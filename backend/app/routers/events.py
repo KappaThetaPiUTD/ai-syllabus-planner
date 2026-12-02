@@ -13,7 +13,9 @@ from ..config import get_settings
 from ..database import get_db
 from ..models import Course, Event, Syllabus, User
 from ..schemas import EventIn, EventOut, EventUpdate
+from ..quant import weekly_load
 from ..services import gcal, limits, llm, study
+from ..services.insights import build_tasks, local_today
 from .common import event_out, get_course, get_event
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -34,7 +36,7 @@ def auto_check(db: Session, user: User) -> None:
             Event.completed == False,  # noqa: E712
             Event.auto_checked == False,  # noqa: E712
             Event.type.in_(AUTO_CHECK_TYPES),
-            Event.due_date < date.today(),
+            Event.due_date < local_today(),
         )
     )
     changed = False
@@ -80,15 +82,20 @@ def stats(user: User = Depends(get_current_user), db: Session = Depends(get_db))
     """Dashboard numbers + the 'workload view' (events per week)."""
     auto_check(db, user)
     events = db.scalars(select(Event).join(Course).where(Course.user_id == user.id, Event.confirmed == True)).all()  # noqa: E712
-    today = date.today()
+    today = local_today()
     week_end = today + timedelta(days=7)
-    weeks: dict[str, dict] = {}
-    for e in events:
-        monday = e.due_date - timedelta(days=e.due_date.weekday())
-        w = weeks.setdefault(monday.isoformat(), {"week_start": monday.isoformat(), "count": 0, "exams": 0, "load": 0})
-        w["count"] += 1
-        w["exams"] += e.type == "exam"
-        w["load"] += {"exam": 5, "project": 4, "presentation": 3, "quiz": 2, "homework": 2, "lab": 2}.get(e.type, 1)
+    tasks, _ = build_tasks(user)
+    weeks = [
+        {
+            "week_start": w.week_start.isoformat(),
+            "count": len(w.tasks),
+            "exams": sum(1 for c in w.tasks if any(t.id == c.task_id and t.type == "exam" for t in tasks)),
+            "load": w.score,
+            "hours": w.hours,
+            "heat": w.heat,
+        }
+        for w in weekly_load(tasks, local_today())
+    ]
     pending = db.scalar(
         select(Event.id).join(Course).where(Course.user_id == user.id, Event.confirmed == False).limit(1)  # noqa: E712
     )
@@ -99,7 +106,7 @@ def stats(user: User = Depends(get_current_user), db: Session = Depends(get_db))
         "overdue": sum(e.due_date < today and not e.completed for e in events),
         "upcoming_exams": sum(e.type == "exam" and e.due_date >= today and not e.completed for e in events),
         "needs_review": pending is not None,
-        "weeks": sorted(weeks.values(), key=lambda w: w["week_start"]),
+        "weeks": weeks,
     }
 
 

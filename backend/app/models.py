@@ -95,6 +95,7 @@ class Event(Base):
     due_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     description: Mapped[str] = mapped_column(Text, default="")
     weight: Mapped[str] = mapped_column(String(50), default="")  # e.g. "20%"
+    est_hours: Mapped[float | None] = mapped_column(Float, nullable=True)  # the student's own estimate
     completed: Mapped[bool] = mapped_column(Boolean, default=False)
 
     source_text: Mapped[str] = mapped_column(Text, default="")  # where it came from in the syllabus

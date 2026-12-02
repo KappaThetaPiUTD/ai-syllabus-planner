@@ -26,6 +26,7 @@ export default function EventForm({ courses, event, defaultCourseId, defaultDate
     due_time: event?.due_time?.slice(0, 5) ?? "",
     description: event?.description ?? "",
     weight: event?.weight ?? "",
+    est_hours: event?.est_hours ? String(event.est_hours) : "",
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -36,7 +37,7 @@ export default function EventForm({ courses, event, defaultCourseId, defaultDate
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const payload = { ...form, due_time: form.due_time || null };
+    const payload = { ...form, due_time: form.due_time || null, est_hours: form.est_hours ? Number(form.est_hours) : null };
     try {
       const saved = event
         ? await api<CalEvent>(`/api/events/${event.id}`, { method: "PATCH", json: payload })
@@ -102,9 +103,24 @@ export default function EventForm({ courses, event, defaultCourseId, defaultDate
         <label className="label">Details / material covered</label>
         <textarea className="input" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} placeholder="Chapters 1 through 5" />
       </div>
-      <div>
-        <label className="label">Grade weight (optional)</label>
-        <input className="input" value={form.weight} onChange={(e) => set("weight", e.target.value)} placeholder="20%" />
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="label">Grade weight (optional)</label>
+          <input className="input" value={form.weight} onChange={(e) => set("weight", e.target.value)} placeholder="20%" />
+        </div>
+        <div>
+          <label className="label">Hours it&apos;ll take (optional)</label>
+          <input
+            className="input"
+            type="number"
+            min="0.25"
+            max="200"
+            step="0.25"
+            value={form.est_hours}
+            onChange={(e) => set("est_hours", e.target.value)}
+            placeholder="We'll estimate"
+          />
+        </div>
       </div>
       {event && (event.type === "exam" || event.type === "quiz") && (
         <Link href={`/study/${event.id}`} className="flex items-center gap-3 rounded-lg border border-rule p-3 text-sm hover:bg-paper">
