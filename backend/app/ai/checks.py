@@ -77,6 +77,8 @@ def check(ex: Extraction, tolerance: float = 2.0, outlier_days: int = 180) -> tu
         try:
             dates.append((i, date.fromisoformat(e.date.value[:10])))
         except ValueError:
+            if not e.date.value.strip():
+                continue  # "TBA": expected, and the summary already says it has no date yet
             out.append(Anomaly("bad_date", f"Couldn't read the date of \"{e.title.value or 'an item'}\" (\"{e.date.value}\").", f"events[{i}].date"))
     if len(dates) >= 3:
         mid = date.fromordinal(int(statistics.median(d.toordinal() for _, d in dates)))

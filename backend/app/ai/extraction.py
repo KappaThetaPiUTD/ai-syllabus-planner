@@ -10,6 +10,7 @@ Nothing here logs syllabus text: only error types.
 from __future__ import annotations
 
 import logging
+import time as time_
 from dataclasses import dataclass, field
 from datetime import date, time
 from pathlib import Path
@@ -17,12 +18,14 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ..services import extractor as legacy
+from . import coverage
 from .checks import Anomaly, check
+from .reconcile import tokens
 from .provider import LLMProvider, QuotaError, get_provider
 from .schema import COURSE_FIELDS, EXTRACTION_SCHEMA, Extraction
 
 log = logging.getLogger(__name__)
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3  # 3: the answer went through the accuracy passes (_improve)
 
 SYSTEM_PROMPT = """You extract structured data from a college course syllabus, as JSON.
 
@@ -45,16 +48,39 @@ grading: categories exactly as the grading breakdown lists them, with weight as 
 per category. letter_scale: lowest % for each letter if the syllabus gives a scale, highest letter \
 first. late_policy and other_policies: one short sentence each, "" if absent.
 
-events: every dated, graded or important item: exams, midterms, finals, quizzes, homework, problem \
-sets, projects and milestones, labs, presentations, papers, and assigned readings with a date. \
+events: every dated, graded or important item: exams, midterms, finals, quizzes, homework (graded \
+or not), problem sets, projects and milestones, labs, presentations, papers, and assigned readings \
+with a date. Be exhaustive: most items live in the course schedule or calendar table, often a \
+weekly grid flattened into text, where "17th 15 / Exam I Review, HW4 due" means HW4 is due on the \
+17th of the month heading above it. Walk that table row by row and cell by cell, carrying the \
+current month forward, and output one event per item (HW4; Q3 means Quiz 3). If the same item is \
+listed on two days (e.g. a quiz in both the Friday and the Monday problem section), output it once \
+on the first day and mention the other day in description. Items whose date is TBA or not given: \
+output them with date "" so the student knows they exist.
 date is YYYY-MM-DD (infer the year from the term or the reference date, lowering confidence). \
 time is 24-hour HH:MM if a due time is stated, else "". weight as written ("20%") or "". \
 type is one of exam, quiz, homework, project, reading, lab, presentation, other. \
-description: what it covers. source_text: the short exact line it came from.
-Do NOT include school-calendar dates that aren't work (first/last day of class, holidays, breaks, \
-no-class days, add/drop or withdrawal deadlines, office hours). Never invent items or dates.
+description: what it covers. source_text: the short exact line or table cell it came from.
+Also include school-calendar dates (holidays, breaks, no-class days, last day of classes) as type \
+"other": they go on the student's calendar, not their to-do list. Skip office hours and the weekly \
+class meetings themselves. Never invent items or dates.
 
 summary: 2-3 sentences on the course and how it is graded."""
+
+SECOND_PASS_SCHEMA = {
+    "type": "object",
+    "properties": {"events": EXTRACTION_SCHEMA["properties"]["events"]},
+    "required": ["events"],
+    "additionalProperties": False,
+}
+
+SECOND_PASS = """You are double-checking a syllabus extraction. The syllabus names the items listed \
+below, but the first read missed them. Find each one in the syllabus, usually in the course schedule \
+or calendar table (often a weekly grid flattened into text: carry the month heading forward and \
+read the day number in front of each cell). Return one event per item that has a date, with the \
+same fields and confidence rules as a normal extraction; source_text is the exact cell or line it \
+came from. If an item appears on two days, use the first and mention the other in description. \
+Skip any item you can't find or that has no date. Never invent dates. Use the year of the term."""
 
 
 @dataclass
@@ -66,6 +92,7 @@ class Extracted:
     provider: str
     raw: dict | None = None  # what gets cached for the same file
     notes: list[str] = field(default_factory=list)
+    quality: dict = field(default_factory=dict)  # anonymous accuracy numbers for the admin dashboard
 
 
 def parse(data: dict) -> Extraction:
@@ -132,13 +159,117 @@ def from_rules(text: str, reference_date: date) -> Extraction:
     )
 
 
-def _finish(ex: Extraction, provider: str, raw: dict | None, notes: list[str] | None = None) -> Extracted:
+def _finish(ex: Extraction, provider: str, raw: dict | None, notes: list[str] | None = None, quality: dict | None = None) -> Extracted:
     anomalies, total = check(ex)
     result = to_result(ex, provider)
     result.raw = raw
+    notes = list(notes or [])
+    undated = [e.title.value for e in ex.events if e.title.value and not _parses(e.date.value)]
+    if undated:
+        names = ", ".join(undated[:4]) + ("…" if len(undated) > 4 else "")
+        notes.append(f"No date yet for {names}: add {'it' if len(undated) == 1 else 'them'} when announced.")
     if notes:
-        result.summary = " ".join(notes + [result.summary]).strip()
-    return Extracted(ex, result, anomalies, total, provider, raw, notes or [])
+        result.summary = " ".join([result.summary] + notes).strip()
+    q = dict(quality or {})
+    q.update(
+        events=len(result.events),
+        undated=len(undated),
+        anomalies=len(anomalies),
+        avg_confidence=round(sum(e.confidence for e in result.events) / len(result.events), 3) if result.events else None,
+    )
+    return Extracted(ex, result, anomalies, total, provider, raw, notes, q)
+
+
+def _parses(v: str) -> bool:
+    try:
+        date.fromisoformat((v or "")[:10])
+        return True
+    except ValueError:
+        return False
+
+
+def _title(e: dict) -> str:
+    t = e.get("title")
+    return str(t.get("value", "")) if isinstance(t, dict) else str(t or "")
+
+
+def _date(e: dict) -> str:
+    d = e.get("date")
+    return (str(d.get("value", "")) if isinstance(d, dict) else str(d or ""))[:10]
+
+
+def _key(title: str) -> frozenset[str]:
+    return frozenset(tokens(title))
+
+
+def _merge_repeats(events: list[dict]) -> tuple[list[dict], int]:
+    """The same numbered item listed on two nearby days ("Q3" in the Friday and the Monday problem
+    section) becomes one event on the first day, with the other day in its description."""
+    out: list[dict] = []
+    merged = 0
+    for e in sorted(events, key=_date):
+        title, d = _title(e), _date(e)
+        twin = None
+        if coverage.anchors(title) and _parses(d):
+            for o in out:
+                od = _date(o)
+                if _key(_title(o)) == _key(title) and _parses(od) and 0 <= (date.fromisoformat(d) - date.fromisoformat(od)).days <= 4:
+                    twin = o
+                    break
+        if twin is None:
+            out.append(e)
+            continue
+        merged += 1
+        d2 = date.fromisoformat(d)
+        twin["description"] = f"{twin.get('description') or ''} Also listed on {d2:%a}, {d2:%b} {d2.day}.".strip()
+    return out, merged
+
+
+def _improve(data: dict, text: str, pdf: bytes | None, provider: LLMProvider | None, reference_date: date) -> tuple[dict, dict]:
+    """Accuracy passes over a model answer, all in code plus at most one focused model call:
+    a recall check against the numbered items the text names, a second pass for the missing ones,
+    merging of repeated listings, and grounding of each item's quoted source line."""
+    data = dict(data)
+    events = [e for e in data.get("events") or [] if isinstance(e, dict)]
+    first = coverage.check(text, [_title(e) for e in events])
+    q: dict = {"anchors": len(first.anchors), "recall_first": round(first.recall, 3), "second_pass": False, "second_pass_added": 0}
+    if text and first.missing and (len(first.missing) >= 2 or first.recall < 0.9) and provider is not None and provider.available():
+        q["second_pass"] = True
+        wanted = ", ".join(coverage.label(a) for a in first.missing)
+        prompt = f"Reference date (today): {reference_date.isoformat()}\nItems to find: {wanted}"
+        if pdf is None:
+            prompt = f"<syllabus>\n{text}\n</syllabus>\n\n" + prompt
+        try:
+            more, _ = provider.generate_json(SECOND_PASS, prompt, SECOND_PASS_SCHEMA, pdf=pdf, pdf_text=text)
+            have = {(_key(_title(e)), _date(e)) for e in events}
+            for e in Extraction.model_validate({"events": (more or {}).get("events") or []}).events:
+                k = (_key(e.title.value), e.date.value[:10])
+                if e.title.value and k not in have:
+                    events.append(e.model_dump())
+                    have.add(k)
+                    q["second_pass_added"] += 1
+        except Exception as exc:  # the first answer still stands
+            log.warning("Second extraction pass failed (%s)", type(exc).__name__)
+    events, q["repeats_merged"] = _merge_repeats(events)
+    ungrounded = 0
+    for e in events:
+        src = str(e.get("source_text") or "")
+        if src and not coverage.grounded(src, text):
+            ungrounded += 1
+            for k in ("title", "date"):
+                f = e.get(k)
+                if isinstance(f, dict):
+                    f["confidence"] = min(float(f.get("confidence") or 0.5), 0.6)  # lands in the review queue
+            e["source_text"] = ""  # never show a "quote" that isn't in the syllabus
+    final = coverage.check(text, [_title(e) for e in events])
+    q.update(
+        recall_final=round(final.recall, 3),
+        missing_final=len(final.missing),
+        ungrounded=ungrounded,
+        grounded_rate=round(1 - ungrounded / len(events), 3) if events else None,
+    )
+    data["events"] = events
+    return data, q
 
 
 def extract_syllabus(
@@ -152,18 +283,30 @@ def extract_syllabus(
 ) -> Extracted:
     """Raises legacy.NotASyllabus when the file clearly isn't one (unless check_syllabus=False)."""
     provider = provider or get_provider()
+    started = time_.monotonic()
 
     def reject_if_needed(ex: Extraction) -> None:
         if check_syllabus and not ex.is_syllabus:
             raise legacy.NotASyllabus(ex.not_syllabus_reason or "This doesn't look like a course syllabus.")
 
+    def pdf_bytes() -> bytes | None:
+        if pdf_path is None or pdf_path.suffix.lower() != ".pdf" or not pdf_path.exists():
+            return None
+        return pdf_path.read_bytes()
+
     if cached and isinstance(cached.get("data"), dict):
         ex = parse(cached["data"])
         reject_if_needed(ex)
-        return _finish(ex, str(cached.get("provider", "ai")), cached)
+        name = str(cached.get("provider", "ai"))
+        if int(cached.get("version") or 1) >= FORMAT_VERSION:
+            return _finish(ex, name, cached, quality={"cached": True})
+        # Cached before the accuracy passes existed: run them now (at most one focused model call).
+        data, q = _improve(cached["data"], text, pdf_bytes(), provider, reference_date)
+        q.update(cached=True, ms=int((time_.monotonic() - started) * 1000))
+        return _finish(parse(data), name, {"version": FORMAT_VERSION, "provider": name, "data": data}, quality=q)
 
     if provider.available():
-        pdf = pdf_path.read_bytes() if pdf_path is not None and pdf_path.suffix.lower() == ".pdf" else None
+        pdf = pdf_bytes()
         prompt = f"Reference date (today): {reference_date.isoformat()}\nCourse as entered by the student: {course_hint}\n\nExtract this syllabus."
         if not check_syllabus:
             prompt += "\nThe student confirmed this document is their syllabus: set is_syllabus to true and extract everything you can."
@@ -177,13 +320,18 @@ def extract_syllabus(
             if not text.strip():
                 raise RuntimeError("AI extraction failed and the PDF has no selectable text, so it can't be read without AI.") from exc
             why = legacy.llm.QUOTA_MESSAGE if isinstance(exc, QuotaError) else "AI extraction failed."
-            return _finish(_rules(text, reference_date, check_syllabus), "rules", None, [why, "The rule-based parser was used instead."])
+            return _finish(_rules(text, reference_date, check_syllabus), "rules", None,
+                           [why, "The rule-based parser was used instead."], quality={"fallback": True})
         reject_if_needed(ex)
-        return _finish(ex, name, {"version": FORMAT_VERSION, "provider": name, "data": data})
+        data, q = _improve(data, text, pdf, provider, reference_date)
+        q["ms"] = int((time_.monotonic() - started) * 1000)
+        return _finish(parse(data), name, {"version": FORMAT_VERSION, "provider": name, "data": data}, quality=q)
 
     if not text.strip():
         raise RuntimeError("This PDF has no selectable text (it may be scanned). Add a free GEMINI_API_KEY so the AI can read scanned PDFs.")
-    return _finish(_rules(text, reference_date, check_syllabus), "rules", None)
+    ex = _rules(text, reference_date, check_syllabus)
+    cov = coverage.check(text, [e.title.value for e in ex.events])
+    return _finish(ex, "rules", None, quality={"anchors": len(cov.anchors), "recall_first": round(cov.recall, 3), "recall_final": round(cov.recall, 3)})
 
 
 def _rules(text: str, reference_date: date, check_syllabus: bool) -> Extraction:
