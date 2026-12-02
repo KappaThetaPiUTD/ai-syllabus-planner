@@ -32,6 +32,11 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
+import app.auth as _auth  # noqa: E402
+
+# Password hashing is deliberately slow in production (200k PBKDF2 rounds). Each hash stores its own
+# round count, so tests can use far fewer without changing how verification works.
+_auth.ITERATIONS = 1_000
 
 SAMPLE_PDF = Path(__file__).resolve().parents[2] / "sample" / "CS3345_syllabus.pdf"
 

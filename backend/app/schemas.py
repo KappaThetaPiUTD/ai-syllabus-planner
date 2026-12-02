@@ -24,6 +24,7 @@ class UserOut(BaseModel):
     name: str
     google_connected: bool = False
     google_email: str | None = None
+    share_grades_with_ai: bool = False
 
 
 class TokenOut(BaseModel):
@@ -132,8 +133,18 @@ class ConfirmIn(BaseModel):
     event_ids: list[int] | None = None  # None = confirm all
 
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=4000)
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+
+
+class PreferencesIn(BaseModel):
+    share_grades_with_ai: bool | None = None
 
 
 class GradingCategoryIn(BaseModel):
@@ -175,8 +186,10 @@ class CanvasIn(BaseModel):
 
 class AskOut(BaseModel):
     answer: str
-    method: str
+    method: str  # the AI provider, "local" (computed on our server) or "rules"
     events: list[EventOut] = []
+    tools: list[str] = []
+    verified: bool = True  # every date and % in the answer was checked against the student's data
 
 
 class SyncIn(BaseModel):

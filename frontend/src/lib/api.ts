@@ -15,6 +15,7 @@ export interface User {
   name: string;
   google_connected: boolean;
   google_email: string | null;
+  share_grades_with_ai: boolean;
 }
 
 export interface GradeItem {
@@ -125,6 +126,28 @@ export const PROVIDER_NAMES: Record<string, string> = {
   rules: "the rule-based parser",
 };
 export const providerName = (m: string) => PROVIDER_NAMES[m] ?? m;
+
+export interface AskResult {
+  answer: string;
+  method: string; // AI provider, "local" (worked out without AI) or "rules"
+  events: CalEvent[];
+  tools: string[];
+  verified: boolean;
+}
+
+/** One line under an answer saying where it came from. */
+export function answerSource(method: string, verified: boolean): string {
+  if (method === "local") return "Worked out from your planner, without AI";
+  if (method === "rules") return "Straight from your planner (AI unavailable)";
+  return `${providerName(method)}${verified ? ", checked against your data" : ""}`;
+}
+
+export type ChatTurn = { role: "user" | "assistant"; text: string };
+
+/** The last few turns, sent so follow-up questions make sense. */
+export function recentHistory(msgs: { role: "user" | "assistant"; text: string }[], max = 6): ChatTurn[] {
+  return msgs.slice(-max).map((m) => ({ role: m.role, text: m.text.slice(0, 1500) }));
+}
 
 export interface Health {
   status: string;

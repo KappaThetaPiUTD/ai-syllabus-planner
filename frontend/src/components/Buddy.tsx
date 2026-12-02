@@ -13,7 +13,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, EyeOff, Maximize2, X } from "lucide-react";
-import { api, daysUntil, providerName, relativeDay, toISODate, type CalEvent, type Stats } from "@/lib/api";
+import { answerSource, api, daysUntil, recentHistory, relativeDay, toISODate, type AskResult, type CalEvent, type Stats } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 import Markdown from "./Markdown";
 import Mascot, { type BuddyMood } from "./Mascot";
@@ -25,7 +25,7 @@ export function buddy(type: BuddyEvent, detail: Record<string, unknown> = {}) {
 }
 
 type Bubble = { text: string; href?: string; cta?: string } | null;
-type Msg = { role: "user" | "assistant"; text: string; method?: string };
+type Msg = { role: "user" | "assistant"; text: string; method?: string; verified?: boolean };
 
 const SIDEBAR = 272; // desktop sidebar width (w-[17rem])
 const HIDDEN_ON = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/assistant"];
@@ -361,11 +361,12 @@ function Buddy({ pathname, firstName }: { pathname: string; firstName: string })
   async function ask(q: string) {
     if (!q.trim() || busy) return;
     setInput("");
+    const history = recentHistory(msgs.slice(1)); // skip Paige's greeting
     setMsgs((m) => [...m, { role: "user", text: q }]);
     setBusy(true);
     try {
-      const r = await api<{ answer: string; method: string }>("/api/assistant/ask", { method: "POST", json: { question: q } });
-      setMsgs((m) => [...m, { role: "assistant", text: r.answer, method: r.method }]);
+      const r = await api<AskResult>("/api/assistant/ask", { method: "POST", json: { question: q, history } });
+      setMsgs((m) => [...m, { role: "assistant", text: r.answer, method: r.method, verified: r.verified }]);
       setTalking(true);
       later(() => setTalking(false), 1600);
     } catch (e) {
@@ -444,7 +445,7 @@ function Buddy({ pathname, firstName }: { pathname: string; firstName: string })
                 <div key={i} className="w-fit max-w-[92%] rounded-xl rounded-bl-sm bg-paper px-3 py-2">
                   <Markdown text={m.text} />
                   {m.method && (
-                    <div className="mt-1 text-[10px] text-ink-faint">{m.method === "rules" ? "Rule-based answer" : `Answered with ${providerName(m.method)}`}</div>
+                    <div className="mt-1 text-[10px] text-ink-faint">{answerSource(m.method, m.verified ?? false)}</div>
                   )}
                 </div>
               ),

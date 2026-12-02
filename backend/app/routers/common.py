@@ -14,6 +14,7 @@ def user_out(user: User) -> UserOut:
         name=user.name,
         google_connected=bool(user.google_access_token),
         google_email=user.google_email,
+        share_grades_with_ai=bool(user.share_grades_with_ai),
     )
 
 

@@ -30,6 +30,8 @@ class User(Base):
     calendar_token: Mapped[str | None] = mapped_column(String(64), nullable=True)  # legacy plain column, emptied on startup
     # The student's own Canvas calendar feed (its URL contains a private token: encrypted)
     canvas_feed_url: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    # Off by default: grades are only sent to the AI provider if the student opts in.
+    share_grades_with_ai: Mapped[bool] = mapped_column(Boolean, default=False)
 
     courses: Mapped[list["Course"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 

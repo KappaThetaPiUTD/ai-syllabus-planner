@@ -7,21 +7,23 @@ import { ArrowLeft, ArrowUp } from "lucide-react";
 import Markdown from "@/components/Markdown";
 import Mascot from "@/components/Mascot";
 import { CourseChip, PageHeader, TypeBadge } from "@/components/ui";
-import { api, fmtDate, providerName, type CalEvent } from "@/lib/api";
+import { useAuth } from "@/components/AuthProvider";
+import { answerSource, api, fmtDate, recentHistory, type AskResult, type CalEvent } from "@/lib/api";
 
 interface Msg {
   role: "user" | "assistant";
   text: string;
   events?: CalEvent[];
   method?: string;
+  verified?: boolean;
 }
 
 const SUGGESTIONS = [
-  "What do I have due next week?",
-  "When are my exams?",
-  "What's due this week?",
+  "What should I do tonight? I have 3 hours.",
+  "What's due next week?",
   "Which week is the busiest?",
-  "Make me a study plan for my next exam",
+  "What's worth the most grade per hour?",
+  "What do I need on the rest to get an A?",
 ];
 
 export default function AssistantPage() {
@@ -30,6 +32,8 @@ export default function AssistantPage() {
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const { user, refresh } = useAuth();
+  const [sharing, setSharing] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   // Braces matter: an effect may only return a cleanup function, and newer browsers make
@@ -38,17 +42,30 @@ export default function AssistantPage() {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [msgs]);
 
+  useEffect(() => {
+    setSharing(Boolean(user?.share_grades_with_ai));
+  }, [user]);
+
+  async function toggleSharing() {
+    const next = !sharing;
+    setSharing(next);
+    try {
+      await api("/api/auth/me", { method: "PATCH", json: { share_grades_with_ai: next } });
+      refresh();
+    } catch {
+      setSharing(!next);
+    }
+  }
+
   async function ask(question: string) {
     if (!question.trim() || busy) return;
+    const history = recentHistory(msgs.slice(1));
     setMsgs((m) => [...m, { role: "user", text: question }]);
     setInput("");
     setBusy(true);
     try {
-      const r = await api<{ answer: string; method: string; events: CalEvent[] }>("/api/assistant/ask", {
-        method: "POST",
-        json: { question },
-      });
-      setMsgs((m) => [...m, { role: "assistant", text: r.answer, events: r.events, method: r.method }]);
+      const r = await api<AskResult>("/api/assistant/ask", { method: "POST", json: { question, history } });
+      setMsgs((m) => [...m, { role: "assistant", text: r.answer, events: r.events, method: r.method, verified: r.verified }]);
     } catch (e) {
       setMsgs((m) => [...m, { role: "assistant", text: `Sorry, something went wrong: ${(e as Error).message}` }]);
     } finally {
@@ -61,7 +78,18 @@ export default function AssistantPage() {
       <Link href="/dashboard" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-ink">
         <ArrowLeft className="h-4 w-4" /> Dashboard
       </Link>
-      <PageHeader title="Ask Paige" sub="Answers come from the deadlines you've confirmed." />
+      <PageHeader title="Ask Paige" sub="Answers come from your own deadlines, workload and grades. Dates and percentages are checked against your data." />
+
+      <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-lg border border-rule bg-white px-4 py-3 text-sm">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#18203A]" checked={sharing} onChange={toggleSharing} />
+        <span>
+          <b>Let the AI see my grades</b>
+          <span className="block text-ink-soft">
+            Off: grade questions are worked out on our server and your scores never leave it. On: the AI can use your grades in its answers,
+            but they&apos;re sent to Google&apos;s free Gemini service, which may use prompts to improve its models.
+          </span>
+        </span>
+      </label>
 
       <section className="card flex h-[calc(100vh-15rem)] min-h-[440px] flex-col p-0">
         <div className="flex-1 space-y-5 overflow-y-auto px-4 py-6 sm:px-6" aria-live="polite">
@@ -75,7 +103,7 @@ export default function AssistantPage() {
                 <Mascot className="h-9 w-9 shrink-0" />
                 <div className="min-w-0 max-w-[85%] rounded-xl rounded-tl-md bg-paper px-4 py-2.5 text-[15px] leading-relaxed">
                   <Markdown text={m.text} />
-                  {m.events && m.events.length > 0 && m.method !== "rules" && (
+                  {m.events && m.events.length > 0 && m.method !== "rules" && m.method !== "local" && (
                     <div className="mt-3 space-y-1.5 border-t border-rule pt-3">
                       {m.events.slice(0, 6).map((e) => (
                         <div key={e.id} className="flex items-center gap-2 text-xs">
@@ -88,7 +116,7 @@ export default function AssistantPage() {
                     </div>
                   )}
                   {m.method && (
-                    <div className="mt-2 text-[11px] text-ink-faint">{m.method === "rules" ? "Rule-based answer" : `Answered by ${providerName(m.method)}`}</div>
+                    <div className="mt-2 text-[11px] text-ink-faint">{answerSource(m.method, m.verified ?? false)}</div>
                   )}
                 </div>
               </div>
@@ -107,7 +135,7 @@ export default function AssistantPage() {
           <div ref={endRef} />
         </div>
         <div className="border-t border-rule p-3 sm:p-4">
-          <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+          <div className="mb-3 flex flex-wrap gap-2">
             {SUGGESTIONS.map((s) => (
               <button
                 key={s}

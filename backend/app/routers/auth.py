@@ -6,7 +6,7 @@ from ..auth import create_reset_token, create_token, get_current_user, hash_pass
 from ..config import get_settings
 from ..database import get_db
 from ..models import User
-from ..schemas import ForgotIn, LoginIn, ResetIn, SignupIn, TokenOut, UserOut
+from ..schemas import ForgotIn, LoginIn, PreferencesIn, ResetIn, SignupIn, TokenOut, UserOut
 from ..services import gcal, limits, mailer
 from .common import user_out
 
@@ -40,6 +40,14 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
+    return user_out(user)
+
+
+@router.patch("/me", response_model=UserOut)
+def update_preferences(body: PreferencesIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if body.share_grades_with_ai is not None:
+        user.share_grades_with_ai = body.share_grades_with_ai
+    db.commit()
     return user_out(user)
 
 
