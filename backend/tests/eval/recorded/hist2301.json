@@ -1,0 +1,206 @@
+{
+  "is_syllabus": true,
+  "not_syllabus_reason": "",
+  "course": {
+    "code": {
+      "value": "HIST 2301",
+      "confidence": 0.95
+    },
+    "name": {
+      "value": "The United States to 1877",
+      "confidence": 0.95
+    },
+    "instructor": {
+      "value": "Professor Marcus Webb",
+      "confidence": 0.95
+    },
+    "instructor_email": {
+      "value": "mwebb@dcccd.edu",
+      "confidence": 0.95
+    },
+    "semester": {
+      "value": "Spring 2027",
+      "confidence": 0.95
+    },
+    "school": {
+      "value": "Richland College",
+      "confidence": 0.95
+    },
+    "location": {
+      "value": "Sabine 118",
+      "confidence": 0.95
+    },
+    "meeting_times": {
+      "value": "Tuesdays and Thursdays, 9:30 to 10:50 AM",
+      "confidence": 0.95
+    },
+    "office_hours": {
+      "value": "",
+      "confidence": 1.0
+    },
+    "description": {
+      "value": "This survey follows the history of the United States from the colonial era through Reconstruction, with an emphasis on reading primary sources and writing about them.",
+      "confidence": 0.95
+    }
+  },
+  "grading": {
+    "categories": [
+      {
+        "name": "Response Papers",
+        "weight": "30%",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      },
+      {
+        "name": "Midterm Exam",
+        "weight": "25%",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      },
+      {
+        "name": "Final Exam",
+        "weight": "30%",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      },
+      {
+        "name": "Class Participation",
+        "weight": "",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      }
+    ],
+    "letter_scale": [],
+    "late_policy": {
+      "value": "Response papers are due at the start of class and late papers are not accepted without a documented excuse.",
+      "confidence": 0.95
+    },
+    "other_policies": {
+      "value": "",
+      "confidence": 1.0
+    }
+  },
+  "summary": "HIST 2301 covers U.S. history from the colonial era through Reconstruction with a focus on primary sources. Grading is based on two response papers (30%), a midterm exam (25%), a final exam (30%), and class participation.",
+  "events": [
+    {
+      "title": {
+        "value": "Response Paper 1",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "homework",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-01-28",
+        "confidence": 0.95
+      },
+      "time": {
+        "value": "",
+        "confidence": 1.0
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "description": "Response Paper 1 due, on the Mayflower Compact and the Massachusetts Bay colony.",
+      "source_text": "Week 3 (Thursday, January 28): Response Paper 1 due, on the Mayflower Compact and the Massachusetts Bay colony."
+    },
+    {
+      "title": {
+        "value": "Midterm Exam",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "exam",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-03-02",
+        "confidence": 0.95
+      },
+      "time": {
+        "value": "",
+        "confidence": 1.0
+      },
+      "weight": {
+        "value": "25%",
+        "confidence": 0.95
+      },
+      "description": "Covering everything through the Constitution.",
+      "source_text": "The midterm exam is on Tuesday, March 2, covering everything through the Constitution."
+    },
+    {
+      "title": {
+        "value": "Reading: Chapters 9 and 10 of Give Me Liberty",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "reading",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-03-09",
+        "confidence": 0.95
+      },
+      "time": {
+        "value": "",
+        "confidence": 1.0
+      },
+      "weight": {
+        "value": "",
+        "confidence": 1.0
+      },
+      "description": "Chapters 9 and 10 of Give Me Liberty.",
+      "source_text": "Reading for March 9: Chapters 9 and 10 of Give Me Liberty."
+    },
+    {
+      "title": {
+        "value": "Response Paper 2",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "homework",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-04-08",
+        "confidence": 0.95
+      },
+      "time": {
+        "value": "",
+        "confidence": 1.0
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "description": "Response Paper 2 (on Jacksonian democracy) is due.",
+      "source_text": "Response Paper 2 (on Jacksonian democracy) is due Thursday, April 8."
+    },
+    {
+      "title": {
+        "value": "Final Exam",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "exam",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-05-13",
+        "confidence": 0.95
+      },
+      "time": {
+        "value": "08:00",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "30%",
+        "confidence": 0.95
+      },
+      "description": "Final exam.",
+      "source_text": "Final exam: Thursday, May 13, 8:00 AM."
+    }
+  ]
+}

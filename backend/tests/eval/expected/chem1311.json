@@ -1,0 +1,30 @@
+{
+  "course": {
+    "code": "CHEM 1311",
+    "name": "General Chemistry I",
+    "instructor": "Priya Raman",
+    "instructor_email": "praman@utdallas.edu",
+    "semester": "Spring 2027"
+  },
+  "categories": [
+    {"keywords": ["homework"], "weight": 20},
+    {"keywords": ["quiz"], "weight": 15, "drop_lowest": 1},
+    {"keywords": ["midterm|exam", "1"], "weight": 20},
+    {"keywords": ["midterm|exam", "2"], "weight": 20},
+    {"keywords": ["final"], "weight": 25}
+  ],
+  "events": [
+    {"keywords": ["homework|hw", "1"], "date": "2027-01-20", "types": ["homework"]},
+    {"keywords": ["quiz", "1"], "date": "2027-01-27", "types": ["quiz"]},
+    {"keywords": ["homework|hw", "2"], "date": "2027-02-03", "types": ["homework"]},
+    {"keywords": ["quiz", "2"], "date": "2027-02-10", "types": ["quiz"]},
+    {"keywords": ["midterm|exam", "1"], "date": "2027-02-17", "types": ["exam"]},
+    {"keywords": ["homework|hw", "3"], "date": "2027-02-24", "types": ["homework"]},
+    {"keywords": ["quiz", "3"], "date": "2027-03-03", "types": ["quiz"]},
+    {"keywords": ["midterm|exam", "2"], "date": "2027-03-24", "types": ["exam"]},
+    {"keywords": ["homework|hw", "4"], "date": "2027-04-07", "types": ["homework"]},
+    {"keywords": ["quiz", "4"], "date": "2027-04-14", "types": ["quiz"]},
+    {"keywords": ["final"], "date": "2027-05-10", "types": ["exam"]}
+  ],
+  "anomalies": []
+}

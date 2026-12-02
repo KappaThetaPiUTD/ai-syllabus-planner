@@ -1,0 +1,377 @@
+{
+  "is_syllabus": true,
+  "not_syllabus_reason": "",
+  "course": {
+    "code": {
+      "value": "CHEM 1311",
+      "confidence": 0.95
+    },
+    "name": {
+      "value": "General Chemistry I",
+      "confidence": 0.95
+    },
+    "instructor": {
+      "value": "Dr. Priya Raman",
+      "confidence": 0.95
+    },
+    "instructor_email": {
+      "value": "praman@utdallas.edu",
+      "confidence": 0.95
+    },
+    "semester": {
+      "value": "Spring 2027",
+      "confidence": 0.95
+    },
+    "school": {
+      "value": "University of Texas at Dallas",
+      "confidence": 0.95
+    },
+    "location": {
+      "value": "FN 2.102",
+      "confidence": 0.95
+    },
+    "meeting_times": {
+      "value": "Mon/Wed 1:00-2:15 PM",
+      "confidence": 0.95
+    },
+    "office_hours": {
+      "value": "Tuesday 3:00-5:00 PM, BSB 12.304",
+      "confidence": 0.95
+    },
+    "description": {
+      "value": "An introduction to atomic structure, stoichiometry, chemical bonding, gases, and thermochemistry.",
+      "confidence": 0.95
+    }
+  },
+  "grading": {
+    "categories": [
+      {
+        "name": "Homework (online, Mastering Chemistry)",
+        "weight": "20%",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      },
+      {
+        "name": "Quizzes",
+        "weight": "15%",
+        "drop_lowest": 1,
+        "confidence": 0.95
+      },
+      {
+        "name": "Midterm Exam 1",
+        "weight": "20%",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      },
+      {
+        "name": "Midterm Exam 2",
+        "weight": "20%",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      },
+      {
+        "name": "Final Exam",
+        "weight": "25%",
+        "drop_lowest": 0,
+        "confidence": 0.95
+      }
+    ],
+    "letter_scale": [
+      {
+        "letter": "A",
+        "min": 90
+      },
+      {
+        "letter": "B",
+        "min": 80
+      },
+      {
+        "letter": "C",
+        "min": 70
+      },
+      {
+        "letter": "D",
+        "min": 60
+      },
+      {
+        "letter": "F",
+        "min": 0
+      }
+    ],
+    "late_policy": {
+      "value": "Late homework loses 10% per day and is not accepted after 3 days.",
+      "confidence": 0.95
+    },
+    "other_policies": {
+      "value": "",
+      "confidence": 1.0
+    }
+  },
+  "summary": "CHEM 1311: General Chemistry I is taught by Dr. Priya Raman at UT Dallas during Spring 2027. The course covers basic chemistry concepts including stoichiometry, bonding, gases, and thermochemistry. Grading consists of homework, quizzes (lowest dropped), two midterm exams, and a final exam.",
+  "events": [
+    {
+      "title": {
+        "value": "Homework 1",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "homework",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-01-20",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "23:59",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Measurement, significant figures",
+      "source_text": "Jan 20 Measurement, significant figures Homework 1 due 11:59 PM"
+    },
+    {
+      "title": {
+        "value": "Quiz 1",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "quiz",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-01-27",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Atoms and the periodic table",
+      "source_text": "Jan 27 Atoms and the periodic table Quiz 1"
+    },
+    {
+      "title": {
+        "value": "Homework 2",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "homework",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-02-03",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "23:59",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Stoichiometry",
+      "source_text": "Feb 3 Stoichiometry Homework 2 due 11:59 PM"
+    },
+    {
+      "title": {
+        "value": "Quiz 2",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "quiz",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-02-10",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Reactions in solution",
+      "source_text": "Feb 10 Reactions in solution Quiz 2"
+    },
+    {
+      "title": {
+        "value": "Midterm Exam 1",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "exam",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-02-17",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "20%",
+        "confidence": 0.85
+      },
+      "description": "MIDTERM EXAM 1 (Chapters 1-4) in class",
+      "source_text": "Feb 17 MIDTERM EXAM 1 (Chapters 1-4) in class"
+    },
+    {
+      "title": {
+        "value": "Homework 3",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "homework",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-02-24",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "23:59",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Gases",
+      "source_text": "Feb 24 Gases Homework 3 due 11:59 PM"
+    },
+    {
+      "title": {
+        "value": "Quiz 3",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "quiz",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-03-03",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Thermochemistry",
+      "source_text": "Mar 3 Thermochemistry Quiz 3"
+    },
+    {
+      "title": {
+        "value": "Midterm Exam 2",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "exam",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-03-24",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "20%",
+        "confidence": 0.85
+      },
+      "description": "MIDTERM EXAM 2 (Chapters 5-7) in class",
+      "source_text": "Mar 24 MIDTERM EXAM 2 (Chapters 5-7) in class"
+    },
+    {
+      "title": {
+        "value": "Homework 4",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "homework",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-04-07",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "23:59",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Quantum theory",
+      "source_text": "Apr 7 Quantum theory Homework 4 due 11:59 PM"
+    },
+    {
+      "title": {
+        "value": "Quiz 4",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "quiz",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-04-14",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "",
+        "confidence": 0.9
+      },
+      "description": "Electron configuration",
+      "source_text": "Apr 14 Electron configuration Quiz 4"
+    },
+    {
+      "title": {
+        "value": "Final Exam",
+        "confidence": 0.95
+      },
+      "type": {
+        "value": "exam",
+        "confidence": 0.95
+      },
+      "date": {
+        "value": "2027-05-10",
+        "confidence": 0.9
+      },
+      "time": {
+        "value": "14:00",
+        "confidence": 0.95
+      },
+      "weight": {
+        "value": "25%",
+        "confidence": 0.85
+      },
+      "description": "FINAL EXAM, 2:00-4:45 PM, comprehensive",
+      "source_text": "May 10 FINAL EXAM, 2:00-4:45 PM, comprehensive"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "course": {
+    "code": "HIST 2301",
+    "name": "The United States to 1877",
+    "instructor": "Marcus Webb",
+    "instructor_email": "mwebb@dcccd.edu",
+    "semester": "Spring 2027"
+  },
+  "categories": [
+    {"keywords": ["paper|response"], "weight": 30},
+    {"keywords": ["midterm"], "weight": 25},
+    {"keywords": ["final"], "weight": 30},
+    {"keywords": ["participation"], "weight": null}
+  ],
+  "events": [
+    {"keywords": ["paper|response", "1"], "date": "2027-01-28", "types": ["homework", "other", "project"]},
+    {"keywords": ["midterm"], "date": "2027-03-02", "types": ["exam"]},
+    {"keywords": ["read|chapter"], "date": "2027-03-09", "types": ["reading"]},
+    {"keywords": ["paper|response", "2"], "date": "2027-04-08", "types": ["homework", "other", "project"]},
+    {"keywords": ["final"], "date": "2027-05-13", "types": ["exam"]}
+  ],
+  "anomalies": ["missing_weight"]
+}

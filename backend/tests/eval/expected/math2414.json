@@ -1,0 +1,28 @@
+{
+  "course": {
+    "code": "MATH 2414",
+    "name": "Calculus II",
+    "instructor": "Okafor",
+    "instructor_email": "jokafor@tamu.edu",
+    "semester": "Fall 2027"
+  },
+  "categories": [
+    {"keywords": ["hw|homework|webassign"], "weight": 15},
+    {"keywords": ["quiz"], "weight": 15, "drop_lowest": 2},
+    {"keywords": ["exam", "i|1"], "weight": 20},
+    {"keywords": ["exam", "ii|2"], "weight": 20},
+    {"keywords": ["final"], "weight": 20}
+  ],
+  "events": [
+    {"keywords": ["hw|homework", "1"], "date": "2027-09-03", "types": ["homework"]},
+    {"keywords": ["quiz", "1"], "date": "2027-09-10", "types": ["quiz"]},
+    {"keywords": ["exam", "i|1"], "date": "2027-09-24", "types": ["exam"]},
+    {"keywords": ["hw|homework", "2"], "date": "2027-10-01", "types": ["homework"]},
+    {"keywords": ["quiz", "2"], "date": "2027-10-08", "types": ["quiz"]},
+    {"keywords": ["exam", "ii|2"], "date": "2027-10-29", "types": ["exam"]},
+    {"keywords": ["quiz", "3"], "date": "2027-11-12", "types": ["quiz"]},
+    {"keywords": ["hw|homework", "3"], "date": "2027-12-03", "types": ["homework"]},
+    {"keywords": ["final"], "date": "2027-12-14", "types": ["exam"]}
+  ],
+  "anomalies": ["weights_sum"]
+}
