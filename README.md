@@ -2,7 +2,9 @@
 
 *Pledge project: ai-syllabus-planner*
 
-Upload a college syllabus. AI finds every exam, quiz, homework, project and reading with its date. You review and fix the results, see everything on one dashboard and calendar, and sync to **Google Calendar**.
+Upload a college syllabus. AI finds every exam, quiz, homework, project and reading with its date. You review and fix the results, see everything on one dashboard and calendar, and sync to **Google Calendar**, **Apple Calendar / Outlook** (subscribe link) or import from **Canvas**.
+
+Also: AI study sheets for exams, an assistant you can ask about your week (on the dashboard and its own page), course info and grade breakdowns pulled from the syllabus, classes from more than one school, Sign in with Google and password reset by email.
 
 This is the full implementation of `AI Syllabus Planner.docx`.
 
@@ -14,17 +16,22 @@ syllabus-planner/
 │   │   ├── models.py          users, courses, syllabi, events tables
 │   │   ├── schemas.py         request/response shapes
 │   │   ├── auth.py            password hashing + JWT
-│   │   ├── routers/           auth, courses, syllabi, events, google, assistant
+│   │   ├── routers/           auth, courses, syllabi, events, google, assistant, calendars
 │   │   └── services/
-│   │       ├── pdf.py         PDF → text (pypdf)
+│   │       ├── pdf.py         upload checks + PDF → text (pypdf)
+│   │       ├── ics.py         calendar feed (Apple/Outlook) + Canvas feed reader
+│   │       ├── study.py       exam study-sheet prompt
+│   │       ├── limits.py      daily limits that protect the free AI quota
+│   │       ├── mailer.py      password-reset email over SMTP (Gmail)
 │   │       ├── llm.py         free AI providers: Gemini → Groq (→ optional Claude)
 │   │       ├── extractor.py   text/PDF → structured events (AI, or rule-based fallback)
 │   │       ├── assistant.py   "What do I have due next week?"
 │   │       └── gcal.py        Google OAuth 2.0 + Calendar API
 │   └── requirements.txt
 ├── frontend/           Next.js 14 + React + TypeScript + Tailwind
-│   └── src/app/        /, /login, /signup, /dashboard, /courses, /courses/[id],
-│                       /upload, /review/[id], /events, /calendar, /assistant, /settings
+│   └── src/app/        /, /login, /signup, /forgot-password, /reset-password, /dashboard,
+│                       /courses, /courses/[id], /upload, /review/[id], /events, /calendar,
+│                       /study/[id], /assistant, /settings (calendar sync)
 └── sample/CS3345_syllabus.pdf   demo syllabus
 ```
 
@@ -66,7 +73,12 @@ Or run `start.ps1` from the project root to open both servers in separate window
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Turn on the Google Calendar integration. |
 | `GOOGLE_REDIRECT_URI` | Must exactly match the URI registered with Google. Default: `http://localhost:8000/api/google/callback`. |
 | `FRONTEND_URL` | Where to send the user after Google sign-in. Default: `http://localhost:3000`. |
-| `DEFAULT_TIMEZONE` | Timezone for timed events sent to Google. Default: `America/Chicago`. |
+| `DEFAULT_TIMEZONE` | Timezone for timed events sent to Google and the calendar feed. Default: `America/Chicago`. |
+| `SMTP_USER` / `SMTP_PASSWORD` | **Free.** A team Gmail address and its [App Password](https://myaccount.google.com/apppasswords) (needs 2-Step Verification). Turns on password-reset emails. Without them, the reset link is printed in the backend console. |
+| `MAIL_FROM` | Optional "From" address. Defaults to `SMTP_USER`. |
+| `PUBLIC_API_URL` | Optional. The backend's public URL for calendar feed links. Normally worked out automatically. |
+| `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` / `UPLOADS_PER_DAY` | Upload limits. Defaults: 10 MB, 60 pages, 20 uploads a day per student. |
+| `QUESTIONS_PER_DAY` / `STUDY_SHEETS_PER_DAY` | Daily AI limits per student. Defaults: 60 and 10. |
 
 ## Google Calendar setup
 
@@ -77,6 +89,19 @@ Or run `start.ps1` from the project root to open both servers in separate window
 5. In the app, open **Google Calendar** in the sidebar, click **Connect Google Calendar**, then **Sync**.
 
 The app asks only for the `calendar.events` scope. It syncs only deadlines the student has **confirmed**. Edits and deletions update Google automatically.
+
+The same OAuth client powers **Sign in with Google** (it only asks for name and email, and uses the same redirect URI), so there's nothing extra to set up.
+
+## Apple Calendar, Outlook and Canvas
+
+- **Calendar feed:** every student gets a private link on the **Calendar sync** page (`/api/calendars/feed/<token>.ics`). Apple Calendar, Outlook and Google can subscribe to it and refresh it every few hours. "Make a new link" cuts off the old one.
+- **Canvas:** students paste their own Canvas *Calendar Feed* link (Canvas, Calendar, Calendar Feed). Assignments and exam-like events are imported and matched to courses by code (new courses are created). Canvas has no free way for an outside app to write *to* Canvas, so this only goes one way.
+
+## Guard rails for the free tiers
+
+- **Uploads:** files are checked before any AI request: empty, renamed non-PDFs, damaged or password-protected PDFs, more than 60 pages and more than 10 MB are refused with a clear message. One file at a time, at most 2 in progress and 20 a day per student.
+- **Not a syllabus:** the AI (or a keyword check when AI is off) says when a file isn't a syllabus. The student can still choose "It is a syllabus, read it anyway".
+- **AI quota:** the same PDF is never sent to the AI twice (results are cached by file hash). If every free model is out of quota, the app pauses AI calls for 5 minutes and uses the rule-based parser with a clear notice. Questions and study sheets have daily per-student limits.
 
 ## How it works
 
@@ -126,6 +151,7 @@ The app asks only for the `calendar.events` scope. It syncs only deadlines the s
    - `GEMINI_API_KEY` (and optionally `GROQ_API_KEY`)
    - `FRONTEND_URL`: put `http://localhost:3000` for now and update it after step 3
    - Google values: leave blank for now (see step 4)
+   - `SMTP_USER` / `SMTP_PASSWORD`: optional, for password-reset emails
 4. Deploy, then copy the backend URL, e.g. `https://ai-syllabus-planner-api.onrender.com`. Check `https://.../api/health`.
 
 ### 3. Website (Vercel)
@@ -152,4 +178,5 @@ In Google Cloud Console → Credentials → your OAuth client, add the authorize
 
 - Free-tier AI limits are small (Gemini Flash may allow only a few dozen requests a day). Each syllabus upload uses 1 request and each assistant question uses 1. If you hit the limit, the app falls back automatically.
 - `sqlalchemy` is pinned below 2.1 because 2.1 requires compiled extensions that some Windows security policies (Smart App Control) block.
-- Not built yet: Canvas integration (a "later" feature in the plan).
+- Past exams, quizzes and presentations are marked done automatically the day after. Untick one and it stays unticked. Homework is never auto-checked, so it shows as overdue.
+- New database columns are added automatically on startup (`add_missing_columns` in `database.py`), so existing Neon data keeps working after an update.
