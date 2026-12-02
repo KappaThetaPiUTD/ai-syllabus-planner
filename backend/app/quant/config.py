@@ -44,11 +44,21 @@ class CrunchConfig:
 
 
 @dataclass(frozen=True)
+class GradesConfig:
+    prior_mean: float
+    prior_sd: float
+    prior_strength: float
+    simulations: int
+    letters: dict[str, float]
+
+
+@dataclass(frozen=True)
 class QuantConfig:
     effort: EffortConfig
     weights: WeightConfig
     load: LoadConfig
     crunch: CrunchConfig
+    grades: GradesConfig
 
 
 def _per_type(table: dict, cast=float) -> dict:
@@ -61,7 +71,7 @@ def _per_type(table: dict, cast=float) -> dict:
 def load_config(path: Path | str | None = None) -> QuantConfig:
     """Parse and validate a config file. Raises ValueError on missing or out-of-range values."""
     raw = tomllib.loads(Path(path or DEFAULTS_PATH).read_text(encoding="utf-8"))
-    e, w, ld, c = raw["effort"], raw["weights"], raw["load"], raw["crunch"]
+    e, w, ld, c, g = raw["effort"], raw["weights"], raw["load"], raw["crunch"], raw["grades"]
     cfg = QuantConfig(
         effort=EffortConfig(
             base_hours=_per_type(e["base_hours"]),
@@ -84,6 +94,13 @@ def load_config(path: Path | str | None = None) -> QuantConfig:
             hours_per_day=float(c["hours_per_day"]),
             buffer_days=int(c["buffer_days"]),
         ),
+        grades=GradesConfig(
+            prior_mean=float(g["prior_mean"]),
+            prior_sd=float(g["prior_sd"]),
+            prior_strength=float(g["prior_strength"]),
+            simulations=int(g["simulations"]),
+            letters={k: float(v) for k, v in g["letters"].items()},
+        ),
     )
     if not 0 <= cfg.load.ramp <= 1:
         raise ValueError("load.ramp must be between 0 and 1")
@@ -91,6 +108,8 @@ def load_config(path: Path | str | None = None) -> QuantConfig:
         raise ValueError("reference weights must be > 0 and lead days >= 1")
     if cfg.effort.min_hours <= 0 or cfg.effort.max_hours < cfg.effort.min_hours or cfg.crunch.hours_per_day <= 0:
         raise ValueError("hour limits must be positive and min <= max")
+    if not 0 < cfg.grades.prior_mean < 1 or cfg.grades.prior_sd <= 0 or cfg.grades.simulations < 1 or not cfg.grades.letters:
+        raise ValueError("grades: prior_mean must be in (0, 1), prior_sd > 0, simulations >= 1, letters not empty")
     return cfg
 
 

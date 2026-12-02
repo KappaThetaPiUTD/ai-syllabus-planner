@@ -49,3 +49,13 @@ min_deadlines = 2
 hours_per_day = 3.0
 # Finish this many days before the deadline (time to review/submit).
 buffer_days = 1
+
+[grades]
+# Prior for a student's item scores, used when a category has little or no graded work yet.
+# Fractions of full marks. strength = how many real scores the prior is worth.
+prior_mean = 0.82
+prior_sd = 0.12
+prior_strength = 3.0
+simulations = 4000
+# Lowest final % for each letter.
+letters = { A = 90.0, B = 80.0, C = 70.0, D = 60.0, F = 0.0 }
