@@ -36,6 +36,7 @@ class User(Base):
     courses: Mapped[list["Course"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     time_logs: Mapped[list["TimeLog"]] = relationship(cascade="all, delete-orphan")
     time_multipliers: Mapped[list["TimeMultiplier"]] = relationship(cascade="all, delete-orphan")
+    proposed_changes: Mapped[list["ProposedChange"]] = relationship(cascade="all, delete-orphan")
     availability: Mapped[list["Availability"]] = relationship(cascade="all, delete-orphan", order_by=lambda: [Availability.weekday, Availability.start_minute])
 
 
@@ -70,6 +71,7 @@ class Course(Base):
     grade_entries: Mapped[list["GradeEntry"]] = relationship(back_populates="course", cascade="all, delete-orphan")
     review_items: Mapped[list["ReviewItem"]] = relationship(cascade="all, delete-orphan", overlaps="course")
     topics: Mapped[list["Topic"]] = relationship(back_populates="course", cascade="all, delete-orphan")
+    study_items: Mapped[list["StudyItem"]] = relationship(cascade="all, delete-orphan", overlaps="course")
 
 
 class Syllabus(Base):
@@ -117,6 +119,10 @@ class Event(Base):
 
     google_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     external_uid: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)  # Canvas UID
+    # The date Canvas last reported for this deadline. For deadlines that came from a syllabus, a
+    # Canvas sync never changes the date silently: a different date here becomes a proposed change.
+    canvas_due: Mapped[date | None] = mapped_column(Date, nullable=True)
+    canvas_due_ack: Mapped[date | None] = mapped_column(Date, nullable=True)  # a Canvas date the student already decided about
     auto_checked: Mapped[bool] = mapped_column(Boolean, default=False)  # exam auto-marked done once
     study_sheet: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -248,3 +254,53 @@ class Topic(Base):
 
     course: Mapped[Course] = relationship(back_populates="topics")
     event: Mapped[Event | None] = relationship()
+
+
+class ProposedChange(Base):
+    """A change the student confirms or ignores: from Canvas vs syllabus reconciliation, or found in
+    an announcement/email they pasted. Nothing is applied until they pick an option."""
+
+    __tablename__ = "proposed_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int | None] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=True, index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), nullable=True, index=True)
+    other_event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), nullable=True)
+    source: Mapped[str] = mapped_column(String(20))  # canvas | message
+    kind: Mapped[str] = mapped_column(String(20))  # duplicate | date | time | weight | cancelled | new_item | location
+    old_value: Mapped[str] = mapped_column(String(255), default="")
+    new_value: Mapped[str] = mapped_column(String(255), default="")
+    payload: Mapped[str] = mapped_column(Text, default="")  # JSON: details for new items etc.
+    message: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)  # short quote from the message
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    fingerprint: Mapped[str] = mapped_column(String(255), index=True)  # never propose the same thing twice
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | done | ignored | stale
+    resolution: Mapped[str] = mapped_column(String(30), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class StudyItem(Base):
+    """A flashcard or practice question made from the student's notes for an exam, with its own
+    forgetting-curve state (quant.memory)."""
+
+    __tablename__ = "study_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), nullable=True, index=True)
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # card | question
+    prompt: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    choices: Mapped[str] = mapped_column(Text, default="")  # JSON list for multiple choice
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(Text, default="")  # the line of the notes it came from
+    stability: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_reviewed: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reviews: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    course: Mapped[Course] = relationship()
+    topic: Mapped[Topic | None] = relationship()

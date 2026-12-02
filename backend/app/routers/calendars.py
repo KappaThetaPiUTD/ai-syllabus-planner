@@ -20,7 +20,7 @@ from ..database import get_db
 from ..models import Course, Event, User
 from ..schemas import CanvasIn
 from ..security import lookup_hash
-from ..services import ics
+from ..services import changes, ics
 from ..services.extractor import KEYWORDS, is_calendar_only, normalize_code
 
 router = APIRouter(prefix="/api/calendars", tags=["calendars"])
@@ -166,17 +166,26 @@ def _import(user: User, db: Session, text: str) -> dict:
         at = None if it.at is None or (it.at.hour == 23 and it.at.minute == 59) else it.at
         desc = re.sub(r"\s+", " ", it.description).strip()[:2000]
         ev = existing.get(uid)
+        if ev is not None and not changes.canvas_owned(ev):
+            # A syllabus deadline linked to this Canvas item: never change it silently. A new
+            # Canvas date is recorded and becomes a proposed change (services/changes.py).
+            ev.canvas_due = it.day
+            updated += 1
+            continue
         if ev is None:
             db.add(Event(
                 course_id=course.id, title=title[:255], type=etype, due_date=it.day, due_time=at,
-                description=desc, confirmed=True, confidence=1.0, source_text="Imported from Canvas", external_uid=uid,
+                description=desc, confirmed=True, confidence=1.0, source_text=changes.CANVAS_SOURCE_TEXT, external_uid=uid,
+                canvas_due=it.day,
             ))
             created += 1
         else:
-            ev.title, ev.due_date, ev.due_time = title[:255], it.day, at
+            ev.title, ev.due_date, ev.due_time, ev.canvas_due = title[:255], it.day, at, it.day
             updated += 1
     db.commit()
-    return {"created": created, "updated": updated, "courses_created": new_courses, "skipped": skipped}
+    db.refresh(user)
+    rec = changes.run_reconcile(db, user)  # pair Canvas items with syllabus ones; mismatches become proposals
+    return {"created": created, "updated": updated, "courses_created": new_courses, "skipped": skipped, "to_check": rec["to_check"]}
 
 
 @router.post("/canvas")

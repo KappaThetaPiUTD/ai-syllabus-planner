@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..config import get_settings
 from ..database import get_db
-from ..models import Course, Event, GradeEntry, Syllabus, TimeLog, Topic, User
+from ..models import Course, Event, GradeEntry, ProposedChange, StudyItem, Syllabus, TimeLog, Topic, User
 from ..schemas import EventIn, EventOut, EventUpdate
 from ..quant import weekly_load
 from ..services import gcal, limits, llm, study
@@ -150,9 +150,14 @@ def update_event(
 @router.delete("/{event_id}")
 def delete_event(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     ev = get_event(db, user, event_id)
-    for model in (GradeEntry, TimeLog, Topic):  # grades, time answers and topics stay; only the link goes
+    for model in (GradeEntry, TimeLog, Topic, StudyItem):  # grades, time answers, topics and cards stay; only the link goes
         for row in db.scalars(select(model).where(model.event_id == ev.id)).all():
             row.event_id = None
+    for pc in db.scalars(select(ProposedChange).where((ProposedChange.event_id == ev.id) | (ProposedChange.other_event_id == ev.id))).all():
+        pc.event_id = None if pc.event_id == ev.id else pc.event_id
+        pc.other_event_id = None if pc.other_event_id == ev.id else pc.other_event_id
+        if pc.status == "pending":
+            pc.status = "stale"
     gcal.delete_event(user, ev, db)
     db.delete(ev)
     db.commit()
