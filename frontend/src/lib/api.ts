@@ -277,3 +277,98 @@ export function relativeDay(d: string): string {
   if (n < 0) return `${-n} days ago`;
   return `In ${n} days`;
 }
+
+// ---------------------------------------------------------------- study plan (phase 5)
+
+export interface StudyBlock {
+  day: string; // YYYY-MM-DD
+  start: string; // HH:MM
+  end: string;
+  minutes: number;
+  kind: "work" | "review";
+  event_id: number | null;
+  course_id: number | null;
+  review_key: string | null;
+  title: string;
+  course_code: string;
+  due: string | null;
+}
+
+export interface Shortfall {
+  event_id: number;
+  title: string;
+  course_code: string;
+  due: string;
+  hours_short: number;
+}
+
+export interface StudySchedule {
+  today: string;
+  days: number;
+  default_availability: boolean;
+  busy_sources: string[];
+  free_hours: number;
+  planned_hours: number;
+  blocks: StudyBlock[];
+  shortfalls: Shortfall[];
+  missed_reviews: string[];
+}
+
+export interface FreeBlock {
+  weekday: number; // 0 = Monday
+  start: string; // HH:MM
+  end: string;
+}
+
+export interface Availability {
+  default: boolean;
+  blocks: FreeBlock[];
+  hours_per_week: number;
+}
+
+export interface PaceType {
+  type: EventType;
+  multiplier: number;
+  low: number;
+  high: number;
+  samples: number;
+}
+
+export interface Pace {
+  answers: number;
+  types: PaceType[];
+}
+
+export type RecallGrade = "forgot" | "hard" | "good" | "easy";
+
+export interface Topic {
+  id: number;
+  course_id: number;
+  event_id: number | null;
+  name: string;
+  studied: boolean;
+  stability_days: number | null;
+  last_reviewed: string | null;
+  reviews: number;
+  lapses: number;
+  next_review: string | null;
+  due: boolean;
+  planned_reviews: string[];
+  recall_on_exam_if_planned: number | null;
+  recall_on_exam_if_stopped: number | null;
+  exam_date: string | null;
+}
+
+/** "19:00" -> "7 PM", "19:30" -> "7:30 PM" */
+export function fmtClock(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  const d = new Date(2000, 0, 1, h, m);
+  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: m ? "2-digit" : undefined });
+}
+
+/** 90 -> "1h 30m", 45 -> "45m" */
+export function fmtMinutes(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`;
+}

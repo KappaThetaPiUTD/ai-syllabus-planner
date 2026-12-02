@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CalendarCheck, LayoutDashboard, Library, LogOut, Menu, Upload, X } from "lucide-react";
+import { CalendarCheck, CalendarClock, LayoutDashboard, Library, LogOut, Menu, Upload, X } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import Logo, { LogoMark } from "./Logo";
+import TimePrompt from "./TimePrompt";
 
 // Deadlines, Calendar and the full assistant chat are reached from the dashboard and from Paige,
 // so they aren't repeated here.
 const NAV = [
   { href: "/dashboard", label: "Dashboard", Icon: LayoutDashboard },
+  { href: "/plan", label: "Study plan", Icon: CalendarClock },
   { href: "/courses", label: "Courses", Icon: Library },
   { href: "/upload", label: "Upload syllabus", Icon: Upload },
   { href: "/settings", label: "Calendar sync", Icon: CalendarCheck },
@@ -104,6 +106,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <Logo href="/dashboard" />
         </header>
         <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-10 lg:py-10">{children}</main>
+        <TimePrompt />
       </div>
     </div>
   );

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { buddy } from "@/components/Buddy";
+import { askTime } from "@/components/TimePrompt";
 import EventForm from "@/components/EventForm";
 import Link from "next/link";
 import { ArrowLeft, Check, Link2, ListChecks, Plus, Search } from "lucide-react";
@@ -84,7 +85,10 @@ export default function EventsPage() {
   const counts = Object.fromEntries(SHOWS.map((k) => [k, events.filter((e) => matchesShow(e, k)).length])) as Record<Show, number>;
 
   async function toggle(e: CalEvent) {
-    if (!e.completed) buddy("done");
+    if (!e.completed) {
+      buddy("done");
+      askTime(e);
+    }
     setEvents((list) => list.map((x) => (x.id === e.id ? { ...x, completed: !x.completed } : x)));
     await api(`/api/events/${e.id}`, { method: "PATCH", json: { completed: !e.completed } });
   }

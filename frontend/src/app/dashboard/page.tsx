@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, BookOpenCheck, Check, ScanSearch, Upload } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { buddy } from "@/components/Buddy";
+import { askTime } from "@/components/TimePrompt";
+import { StudyPlanCard } from "@/components/StudyPlan";
 import { CrunchBanner, LoadHeatmap, PayoffCard } from "@/components/Insights";
 import { useAuth } from "@/components/AuthProvider";
 import { CourseChip, DateTile, Empty, ErrorBox, PageHeader, TYPE_STYLES, TypeBadge } from "@/components/ui";
@@ -87,7 +89,10 @@ export default function Dashboard() {
 
   async function toggle(e: CalEvent) {
     setEvents((list) => list?.map((x) => (x.id === e.id ? { ...x, completed: !x.completed } : x)) ?? null);
-    if (!e.completed) buddy("done");
+    if (!e.completed) {
+      buddy("done");
+      askTime(e);
+    }
     try {
       await api(`/api/events/${e.id}`, { method: "PATCH", json: { completed: !e.completed } });
       api<Stats>("/api/events/stats").then(setStats);
@@ -309,6 +314,8 @@ export default function Dashboard() {
               </Link>
             </section>
           )}
+
+          <StudyPlanCard />
 
           <PayoffCard />
 
