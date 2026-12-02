@@ -18,6 +18,7 @@ item per syllabus item). Then for each pair:
     same date (and time, when both have one)  -> "duplicate": the same deadline twice
     different date                            -> "date": which one is right?
     both weights known and different          -> "weight"
+Duplicates scoring AUTO_MERGE or more are merged automatically (services/changes.py).
 Unpaired Canvas items are "canvas_only", unpaired syllabus items still ahead are "syllabus_only"
 (Canvas often posts work later). The ICS feed Canvas gives students has no grade weights, so
 weight mismatches only appear once a weight source exists on both sides (e.g. a later Canvas API
@@ -30,6 +31,10 @@ from dataclasses import dataclass
 from datetime import date, time
 
 MIN_SCORE = 0.55
+# A "duplicate" pair (same date) scoring at least this is merged without asking: same number, and
+# titles and types that agree ("HW11" from Canvas and "HW 11" from the syllabus score 1.0).
+# Below it the student is asked.
+AUTO_MERGE = 0.8
 
 _ABBREV = [
     (r"\bhw\b|\bhomeworks?\b", "homework"),
@@ -68,6 +73,7 @@ class Finding:
 def tokens(title: str) -> set[str]:
     t = title.lower()
     t = re.sub(r"\[[^\]]*\]", " ", t)  # Canvas appends "[CS 3345]"
+    t = re.sub(r"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])", " ", t)  # "HW11" -> "hw 11", "11b" -> "11 b"
     for pat, rep in _ABBREV:
         t = re.sub(pat, f" {rep} ", t)
     t = re.sub(r"(\d+)", r" #\1 ", t)

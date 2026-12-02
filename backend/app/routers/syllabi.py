@@ -18,6 +18,7 @@ from ..models import Course, Event, Syllabus, User
 from ..schemas import ConfirmIn, SyllabusDetail, SyllabusOut
 from ..ai import review as review_queue
 from ..ai.extraction import extract_syllabus
+from ..services import changes
 from ..services.extractor import NotASyllabus, is_calendar_only, normalize_code
 from ..services.pdf import BadFile, check_upload, extract_text
 from .common import event_out, get_course, get_syllabus
@@ -147,22 +148,26 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
         for item in list(s.review_items):
             if item.status == "pending":
                 db.delete(item)
-        # Leave out school-calendar dates (holidays, last day of classes...) and anything that was
-        # already due before the student uploaded this syllabus.
+        # School-calendar dates (holidays, last day of classes...) and anything already due before the
+        # student uploaded this syllabus go on the calendar only, not in the deadlines (they would
+        # show as overdue). The student can move an earlier item to the deadlines if it's still due.
         cutoff = _local_date(s.uploaded_at or datetime.utcnow())
-        calendar = [e for e in result.events if is_calendar_only(e.title, e.source_text)]
-        work = [e for e in result.events if e not in calendar]
-        past = [e for e in work if e.due_date < cutoff]
-        keep = [e for e in work if e.due_date >= cutoff]
+        def listing(e) -> str:
+            if is_calendar_only(e.title, e.source_text):
+                return "calendar"
+            return "earlier" if e.due_date < cutoff else "deadline"
+        kinds = {id(e): listing(e) for e in result.events}
+        past = sum(k == "earlier" for k in kinds.values())
         if past:
-            n = len(past)
-            note = f"Left out {n} item{'s' if n != 1 else ''} dated before you uploaded this syllabus."
+            note = (f"{past} item{'s' if past != 1 else ''} dated before you uploaded this syllabus "
+                    f"{'are' if past != 1 else 'is'} on your calendar but not in your deadlines.")
             result.summary = f"{result.summary} {note}".strip()
         # map each kept event back to its index in the extraction (for per-field review items)
         index_of = {id(e): i for i, e in enumerate(result.events)}
         source_index = _source_indices(extracted.extraction, result.events)
         created: dict[int, Event] = {}
-        for ev in keep:
+        for ev in result.events:
+            kind = kinds[id(ev)]
             row = Event(
                     course_id=course.id,
                     syllabus_id=s.id,
@@ -175,9 +180,11 @@ def process_syllabus(syllabus_id: int, fresh: bool = False, check_syllabus: bool
                     source_text=ev.source_text,
                     confidence=ev.confidence,
                     confirmed=False,
+                    listing=kind,
                 )
             db.add(row)
-            created[source_index[index_of[id(ev)]]] = row
+            if kind == "deadline":  # only deadlines get per-field review items
+                created[source_index[index_of[id(ev)]]] = row
         db.flush()
         # Fill blank course details from what the AI read in the syllabus (never overwrite the student's).
         applied: set[str] = set()
@@ -312,7 +319,8 @@ def confirm(
     s = get_syllabus(db, user, syllabus_id)
     kept = set()
     for e in s.events:
-        if body.event_ids is None or e.id in body.event_ids:
+        # Calendar-only dates aren't in the deadlines table, so they're kept as they are.
+        if body.event_ids is None or e.id in body.event_ids or e.listing != "deadline":
             e.confirmed = True
             kept.add(e.id)
     # The student looked over the deadlines table, so its flagged fields count as checked.
@@ -322,6 +330,7 @@ def confirm(
             item.status = "confirmed" if item.event_id in kept else "removed"
     s.status = "confirmed"
     db.commit()
+    changes.run_reconcile(db, user)  # fold in Canvas copies of these deadlines
     db.refresh(s)
     return syllabus_out(s)
 

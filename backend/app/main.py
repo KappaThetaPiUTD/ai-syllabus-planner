@@ -16,6 +16,8 @@ settings = get_settings()
 Base.metadata.create_all(bind=engine)
 add_missing_columns()  # new columns on an existing database (e.g. Neon)
 encrypt_existing(engine)  # encrypt secrets stored before encryption existed
+from .services.changes import reconcile_everyone  # noqa: E402
+reconcile_everyone()  # fold Canvas copies into syllabus deadlines (copies made before auto-merge)
 settings.upload_dir.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(

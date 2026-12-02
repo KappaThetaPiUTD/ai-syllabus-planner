@@ -110,7 +110,7 @@ def prompt(ev: Event, syllabus_text: str) -> str:
     today = date.today()
     days = (ev.due_date - today).days
     other = sorted(
-        (e for e in c.events if e.id != ev.id and e.confirmed and e.due_date <= ev.due_date),
+        (e for e in c.events if e.id != ev.id and e.confirmed and e.listing != "calendar" and e.due_date <= ev.due_date),
         key=lambda e: e.due_date,
     )[-15:]
     lines = [

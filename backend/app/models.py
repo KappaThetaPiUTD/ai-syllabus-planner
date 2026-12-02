@@ -112,6 +112,11 @@ class Event(Base):
     weight: Mapped[str] = mapped_column(String(50), default="")  # e.g. "20%"
     est_hours: Mapped[float | None] = mapped_column(Float, nullable=True)  # the student's own estimate
     completed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Where it shows up. "deadline": the deadlines list, dashboard and study plan (and the calendar).
+    # "calendar": calendar only, e.g. a holiday or the last day of classes. "earlier": calendar only,
+    # because it was due before the student added it; they can move it to the deadlines if it is
+    # still not turned in (it then shows as overdue).
+    listing: Mapped[str] = mapped_column(String(12), default="deadline")
 
     source_text: Mapped[str] = mapped_column(Text, default="")  # where it came from in the syllabus
     confidence: Mapped[float] = mapped_column(Float, default=1.0)  # 0..1 from the AI

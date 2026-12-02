@@ -27,7 +27,7 @@ def remaining_from_deadlines(course: Course, cats: list[GradingCategory]) -> dic
     Deadlines are matched to categories the same way the planner resolves weights.
     """
     linked = {g.event_id for g in course.grade_entries if g.event_id is not None}
-    events = [e for e in course.events if e.confirmed and e.id not in linked]
+    events = [e for e in course.events if e.confirmed and e.listing == "deadline" and e.id not in linked]
     if not events or not cats:
         return {}
     quant_cats = [Category(c.name, c.weight if c.weight is not None else 0.0, c.drop_lowest) for c in cats]

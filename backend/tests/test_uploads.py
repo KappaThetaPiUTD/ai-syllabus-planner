@@ -56,10 +56,12 @@ def test_sample_syllabus_keeps_only_future_work(client, headers, course_id):
     sid = up(client, headers, course_id, "CS3345.pdf", SAMPLE_PDF.read_bytes()).json()["id"]
     s = client.get(f"/api/syllabi/{sid}", headers=headers).json()
     assert s["status"] == "review"
-    assert all(e["due_date"] >= date.today().isoformat() for e in s["events"])
+    # past work is kept for the calendar, but not as a deadline
+    assert all(e["due_date"] >= date.today().isoformat() for e in s["events"] if e["listing"] == "deadline")
+    assert all(e["listing"] != "deadline" for e in s["events"] if e["due_date"] < date.today().isoformat())
 
 
-def test_past_and_calendar_dates_are_dropped(client, headers, course_id):
+def test_past_and_calendar_dates_stay_off_the_deadlines(client, headers, course_id):
     y = date.today().year
     txt = f"""CS 1000 Syllabus, Spring {y + 1}. Instructor: Dr. Lee. Grading: exams 50%, homework 50%.
 Homework 1 due January 20, {y - 1}
@@ -71,11 +73,20 @@ Last day to drop March 25, {y + 1}
 """.encode()
     sid = up(client, headers, course_id, "cs1000.txt", txt, "text/plain").json()["id"]
     s = client.get(f"/api/syllabi/{sid}", headers=headers).json()
-    titles = " | ".join(e["title"] for e in s["events"])
-    assert "Homework 2" in titles and "Exam 1" in titles
-    assert "Homework 1" not in titles
-    assert not any(w in titles.lower() for w in ("break", "last day", "drop"))
-    assert "Left out 1 item" in s["summary"]
+    where = {e["title"].split(" due")[0].split(" on")[0]: e["listing"] for e in s["events"]}
+    assert where["Homework 2"] == "deadline" and where["Exam 1"] == "deadline"
+    assert where["Homework 1"] == "earlier"
+    # (the no-AI reader skips school dates; when the AI finds them they're marked "calendar")
+    school = [t for t in where if any(w in t.lower() for w in ("break", "last day", "drop"))]
+    assert all(where[t] == "calendar" for t in school)
+    assert "1 item dated before you uploaded this syllabus is on your calendar" in s["summary"]
+    # confirming with only the deadlines picked keeps the calendar dates too
+    ids = [e["id"] for e in s["events"] if e["listing"] == "deadline"]
+    client.post(f"/api/syllabi/{sid}/confirm", headers=headers, json={"event_ids": ids})
+    cal = client.get(f"/api/events?course_id={course_id}&confirmed=true", headers=headers).json()
+    assert len(cal) == len(where)
+    listed = client.get("/api/events?deadlines=true", headers=headers).json()
+    assert sorted(e["title"].split(" ")[0] for e in listed) == ["Exam", "Homework"]
 
 
 def test_course_is_created_from_the_syllabus_and_merged(client, headers):

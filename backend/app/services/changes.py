@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..ai.changes import Change
-from ..ai.reconcile import Item, reconcile
+from ..ai.reconcile import AUTO_MERGE, Item, reconcile
 from ..models import Course, Event, GradeEntry, ProposedChange, StudyItem, TimeLog, Topic, User
 from . import gcal
 from .insights import local_today
@@ -51,8 +51,10 @@ def run_reconcile(db: Session, user: User) -> dict:
     canvas_only: list[dict] = []
     syllabus_only: list[dict] = []
     live_fps: set[str] = set()
+    merged = 0
     for course in user.courses:
-        events = [e for e in course.events if e.confirmed]
+        # School-calendar dates (holidays...) aren't work, so they're never paired.
+        events = [e for e in course.events if e.confirmed and e.listing != "calendar"]
         canvas = [e for e in events if canvas_owned(e)]
         planner = [e for e in events if not e.external_uid]
         by_id = {e.id: e for e in events}
@@ -62,6 +64,11 @@ def run_reconcile(db: Session, user: User) -> dict:
             today,
         )
         for f in findings:
+            if f.kind == "duplicate" and f.score >= AUTO_MERGE:
+                # Same date, same number, titles agree: the same deadline twice. Keep the syllabus row.
+                merge(db, user, by_id[f.syllabus_id], by_id[f.canvas_id])
+                merged += 1
+                continue
             if f.kind in ("duplicate", "date", "weight"):
                 c, s = by_id[f.canvas_id], by_id[f.syllabus_id]
                 fp = f"canvas-pair:{c.id}:{s.id}:{f.kind}:{f.canvas_value}"
@@ -94,7 +101,7 @@ def run_reconcile(db: Session, user: User) -> dict:
             pc.status = "stale"  # the data changed since (e.g. the date was fixed by hand)
     db.commit()
     pending = db.scalars(select(ProposedChange).where(ProposedChange.user_id == user.id, ProposedChange.status == "pending")).all()
-    return {"to_check": len(pending), "canvas_only": canvas_only, "syllabus_only": syllabus_only}
+    return {"to_check": len(pending), "merged": merged, "canvas_only": canvas_only, "syllabus_only": syllabus_only}
 
 
 def _at(v: str) -> str:
@@ -184,6 +191,8 @@ def merge(db: Session, user: User, keep: Event, drop: Event) -> None:
     keep.due_time = keep.due_time or drop.due_time
     keep.description = keep.description or drop.description
     keep.completed = keep.completed or drop.completed
+    if drop.listing == "deadline" and keep.listing == "earlier":
+        keep.listing = "deadline"  # one copy was still being tracked: keep tracking it
     for model in (GradeEntry, TimeLog, Topic, StudyItem):
         for row in db.scalars(select(model).where(model.event_id == drop.id)).all():
             row.event_id = keep.id
@@ -283,3 +292,24 @@ def proposal_out(db: Session, pc: ProposedChange) -> dict:
 
 def db_course_missing(db: Session, pc: ProposedChange) -> bool:
     return db.get(Course, pc.course_id) is None
+
+
+def reconcile_everyone() -> None:
+    """Startup: pair Canvas and syllabus copies for every student with Canvas deadlines, so copies
+    made before automatic merging existed get folded together. Deterministic and cheap."""
+    import logging
+
+    from ..database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        ids = db.scalars(select(Course.user_id).join(Event).where(Event.external_uid.is_not(None)).distinct()).all()
+        for uid in ids:
+            user = db.get(User, uid)
+            if user is not None:
+                run_reconcile(db, user)
+    except Exception as exc:  # never block startup; only the error type is logged (FERPA)
+        db.rollback()
+        logging.getLogger(__name__).error("Startup reconcile failed (%s)", type(exc).__name__)
+    finally:
+        db.close()

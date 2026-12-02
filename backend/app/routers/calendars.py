@@ -22,6 +22,7 @@ from ..schemas import CanvasIn
 from ..security import lookup_hash
 from ..services import changes, ics
 from ..services.extractor import KEYWORDS, is_calendar_only, normalize_code
+from ..services.insights import local_today
 
 router = APIRouter(prefix="/api/calendars", tags=["calendars"])
 settings = get_settings()
@@ -132,21 +133,19 @@ def _import(user: User, db: Session, text: str) -> dict:
         e.external_uid: e
         for e in db.scalars(select(Event).join(Course).where(Course.user_id == user.id, Event.external_uid.is_not(None))).all()
     }
-    since = date.today()  # past-due work isn't imported
+    since = local_today()  # work due before this goes on the calendar only (see Event.listing)
     created = updated = new_courses = skipped = 0
     for it in items:
         # Canvas feeds hold assignments plus calendar events (class meetings). Keep assignments, and
-        # calendar events only when they look like an exam/quiz/deadline.
+        # calendar events only when they look like an exam/quiz/deadline or a school-calendar date.
         etype = _guess_type(it.summary)
         is_assignment = "assignment" in it.uid
         title_only = re.sub(r"\s*\[[^\]]+\]\s*$", "", it.summary)
-        if (
-            it.day < since
-            or is_calendar_only(title_only)
-            or (not is_assignment and etype not in ("exam", "quiz", "project", "presentation"))
-        ):
+        school_date = is_calendar_only(title_only)
+        if not school_date and not is_assignment and etype not in ("exam", "quiz", "project", "presentation"):
             skipped += 1
             continue
+        listing = "calendar" if school_date else "earlier" if it.day < since else "deadline"
         m = re.search(r"\[([^\]]+)\]\s*$", it.summary)
         label = m.group(1) if m else ""
         title = (it.summary[: m.start()] if m else it.summary).strip() or "Canvas item"
@@ -176,16 +175,19 @@ def _import(user: User, db: Session, text: str) -> dict:
             db.add(Event(
                 course_id=course.id, title=title[:255], type=etype, due_date=it.day, due_time=at,
                 description=desc, confirmed=True, confidence=1.0, source_text=changes.CANVAS_SOURCE_TEXT, external_uid=uid,
-                canvas_due=it.day,
+                canvas_due=it.day, listing=listing,
             ))
             created += 1
         else:
+            if ev.due_date < since <= it.day and ev.listing == "earlier":
+                ev.listing = "deadline"  # Canvas moved it to a future date: it's a live deadline again
             ev.title, ev.due_date, ev.due_time, ev.canvas_due = title[:255], it.day, at, it.day
             updated += 1
     db.commit()
     db.refresh(user)
     rec = changes.run_reconcile(db, user)  # pair Canvas items with syllabus ones; mismatches become proposals
-    return {"created": created, "updated": updated, "courses_created": new_courses, "skipped": skipped, "to_check": rec["to_check"]}
+    return {"created": created, "updated": updated, "courses_created": new_courses, "skipped": skipped,
+            "merged": rec["merged"], "to_check": rec["to_check"]}
 
 
 @router.post("/canvas")

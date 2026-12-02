@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 EventType = Literal["exam", "quiz", "homework", "project", "reading", "lab", "presentation", "other"]
+Listing = Literal["deadline", "calendar", "earlier"]
 
 
 class SignupIn(BaseModel):
@@ -85,6 +86,7 @@ class EventUpdate(BaseModel):
     completed: bool | None = None
     confirmed: bool | None = None
     course_id: int | None = None
+    listing: Listing | None = None
 
 
 class EventOut(BaseModel):
@@ -100,6 +102,7 @@ class EventOut(BaseModel):
     weight: str
     est_hours: float | None = None
     completed: bool
+    listing: str = "deadline"
     source_text: str
     confidence: float
     confirmed: bool

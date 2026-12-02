@@ -55,24 +55,23 @@ def test_canvas_sync_proposes_and_merges(client, headers, course_id, me, db):
     hw = add(client, headers, course_id, "Homework 6", "homework", 3)
     mid = add(client, headers, course_id, "Midterm 2", "exam", 10)
     add(client, headers, course_id, "Final project", "project", 30)
-    r = _import(me, db, feed((1, "HW 6", 3), (2, "Midterm 2", 11), (3, "Reading quiz 4", 5)))
-    assert r["created"] == 3 and r["to_check"] == 2
+    r = _import(me, db, feed((1, "HW6", 3), (2, "Midterm 2", 11), (3, "Reading quiz 4", 5)))
+    # "HW6" on the same date is clearly "Homework 6": merged without asking. The midterm's date differs.
+    assert r["created"] == 3 and r["merged"] == 1 and r["to_check"] == 1
+
+    titles = [e["title"] for e in client.get("/api/events", headers=headers).json()]
+    assert titles.count("Homework 6") == 1 and "HW6" not in titles
+    db.expire_all()
+    assert db.get(Event, hw).external_uid == "canvas:event-assignment-1"
 
     props = {p["kind"]: p for p in pending(client, headers)}
-    assert props["duplicate"]["event_id"] == hw
+    assert set(props) == {"date"}
     date_p = props["date"]
     assert date_p["event_id"] == mid and date_p["new_value"] == iso(11) and {o["key"] for o in date_p["options"]} == {"use_canvas", "use_syllabus", "keep_both"}
 
     rec = client.post("/api/reconcile", headers=headers).json()
-    assert rec["to_check"] == 2  # not proposed twice
+    assert rec["to_check"] == 1  # not proposed twice
     assert [x["title"] for x in rec["canvas_only"]] == ["Reading quiz 4"] and [x["title"] for x in rec["syllabus_only"]] == ["Final project"]
-
-    # merge the duplicate: one row left, linked to Canvas
-    client.post(f"/api/changes/{props['duplicate']['id']}", headers=headers, json={"option": "merge"})
-    titles = [e["title"] for e in client.get("/api/events", headers=headers).json()]
-    assert titles.count("Homework 6") == 1 and "HW 6" not in titles
-    db.expire_all()
-    assert db.get(Event, hw).external_uid == "canvas:event-assignment-1"
 
     # keep the syllabus date for the midterm
     out = client.post(f"/api/changes/{date_p['id']}", headers=headers, json={"option": "use_syllabus"}).json()
@@ -82,13 +81,13 @@ def test_canvas_sync_proposes_and_merges(client, headers, course_id, me, db):
 
     # next sync: Canvas never silently changes a syllabus date; the same date isn't asked again
     db.expire_all()
-    r = _import(me, db, feed((1, "HW 6", 3), (2, "Midterm 2", 11), (3, "Reading quiz 4", 5)))
+    r = _import(me, db, feed((1, "HW6", 3), (2, "Midterm 2", 11), (3, "Reading quiz 4", 5)))
     assert r["to_check"] == 0
     db.expire_all()
     assert db.get(Event, mid).due_date.isoformat() == iso(10)
 
     # ...but a *new* Canvas date is
-    r = _import(me, db, feed((1, "HW 6", 4), (2, "Midterm 2", 11), (3, "Reading quiz 4", 5)))
+    r = _import(me, db, feed((1, "HW6", 4), (2, "Midterm 2", 11), (3, "Reading quiz 4", 5)))
     p = pending(client, headers)
     assert r["to_check"] == 1 and p[0]["event_id"] == hw and p[0]["new_value"] == iso(4)
     client.post(f"/api/changes/{p[0]['id']}", headers=headers, json={"option": "use_canvas"})
@@ -96,13 +95,55 @@ def test_canvas_sync_proposes_and_merges(client, headers, course_id, me, db):
     assert db.get(Event, hw).due_date.isoformat() == iso(4)
 
 
-def test_bad_option_and_keep_both(client, headers, course_id, me, db):
-    add(client, headers, course_id, "Quiz 3", "quiz", 5)
-    _import(me, db, feed((9, "Quiz 3", 5)))
+def test_unsure_duplicate_is_asked_then_merged(client, headers, course_id, me, db):
+    q = add(client, headers, course_id, "Quiz 3", "quiz", 5)
+    r = _import(me, db, feed((9, "Chapter 5 quiz 3 review", 5)))  # same date, but the titles only partly agree
+    assert r["merged"] == 0 and r["to_check"] == 1
     p = pending(client, headers)[0]
+    assert p["kind"] == "duplicate" and p["event_id"] == q
     assert client.post(f"/api/changes/{p['id']}", headers=headers, json={"option": "explode"}).status_code == 422
+    client.post(f"/api/changes/{p['id']}", headers=headers, json={"option": "merge"})
+    titles = [e["title"] for e in client.get("/api/events", headers=headers).json()]
+    assert titles == ["Quiz 3"]
+
+
+def test_keep_both_is_not_asked_again(client, headers, course_id, me, db):
+    add(client, headers, course_id, "Quiz 3", "quiz", 5)
+    _import(me, db, feed((9, "Chapter 5 quiz 3 review", 5)))
+    p = pending(client, headers)[0]
     client.post(f"/api/changes/{p['id']}", headers=headers, json={"option": "keep_both"})
-    assert client.post("/api/reconcile", headers=headers).json()["to_check"] == 0  # not asked again
+    assert client.post("/api/reconcile", headers=headers).json()["to_check"] == 0
+
+
+def test_syllabus_confirm_merges_canvas_copies(client, headers, course_id, me, db):
+    """Canvas first, syllabus second: confirming the syllabus folds the Canvas copies in."""
+    _import(me, db, feed((1, "HW11", 3)))
+    syl = Event(course_id=course_id, title="HW 11", type="homework", due_date=TODAY + timedelta(days=3), confirmed=False)
+    from app.models import Syllabus
+    s = Syllabus(course_id=course_id, filename="s.pdf", stored_path="x", status="review")
+    db.add(s)
+    db.flush()
+    syl.syllabus_id = s.id
+    db.add(syl)
+    db.commit()
+    assert len(client.get("/api/events?deadlines=true", headers=headers).json()) == 2
+    client.post(f"/api/syllabi/{s.id}/confirm", headers=headers, json={"event_ids": None})
+    rows = client.get("/api/events?deadlines=true", headers=headers).json()
+    assert [e["title"] for e in rows] == ["HW 11"] and rows[0]["external_uid"]
+
+
+def test_earlier_item_can_be_moved_to_deadlines(client, headers, course_id, me, db):
+    _import(me, db, feed((5, "Homework 1", -10), (6, "Homework 2", 4), (7, "Spring Break", 8)))
+    stats = client.get("/api/events/stats", headers=headers).json()
+    assert stats["overdue"] == 0 and stats["total"] == 1
+    where = {e["title"]: e["listing"] for e in client.get("/api/events", headers=headers).json()}
+    assert where == {"Homework 1": "earlier", "Homework 2": "deadline", "Spring Break": "calendar"}
+    old = next(e for e in client.get("/api/events", headers=headers).json() if e["title"] == "Homework 1")
+    assert old["listing"] == "earlier"
+    # the student never turned it in: it goes to the deadlines and shows as overdue
+    assert client.patch(f"/api/events/{old['id']}", headers=headers, json={"listing": "deadline"}).json()["listing"] == "deadline"
+    assert client.get("/api/events/stats", headers=headers).json()["overdue"] == 1
+    assert client.patch(f"/api/events/{old['id']}", headers=headers, json={"listing": "nope"}).status_code == 422
 
 
 # ---------------------------------------------------------------- announcements

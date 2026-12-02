@@ -24,6 +24,14 @@ def test_title_normalization():
     assert numbers("Midterm 2 (Ch. 4-6)") == {"#2", "#4", "#6"}
 
 
+def test_glued_numbers_split():
+    """Canvas often writes "HW11"; the syllabus says "HW 11"."""
+    assert tokens("HW11") == tokens("HW 11") == tokens("Homework #11")
+    d = date(2026, 12, 1)
+    assert score(Item(1, "HW11", "homework", d), Item(2, "HW 11", "homework", d)) == 1.0
+    assert score(Item(1, "HW11", "homework", d), Item(2, "HW 12", "homework", d)) == 0.0
+
+
 def test_numbers_must_agree():
     assert score(Item(1, "Homework 6", "homework", d(0)), Item(2, "Homework 7", "homework", d(0))) == 0
     assert score(Item(1, "Homework 6", "homework", d(0)), Item(2, "HW 6", "homework", d(3))) > 0.8

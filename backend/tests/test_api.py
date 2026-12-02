@@ -49,9 +49,15 @@ FEED = "\r\n".join([
 def test_canvas_import_is_idempotent(client, headers, course_id, db):
     user = db.query(User).order_by(User.id.desc()).first()
     res = calmod._import(user, db, FEED)
-    assert res["created"] == 2 and res["courses_created"] == 1 and res["skipped"] == 2
+    # the old homework comes in as calendar-only ("earlier"); the lecture is skipped
+    assert res["created"] == 3 and res["courses_created"] == 1 and res["skipped"] == 1
     res2 = calmod._import(user, db, FEED)
-    assert res2["created"] == 0 and res2["updated"] == 2
+    assert res2["created"] == 0 and res2["updated"] == 3
+    old = client.get("/api/events", headers=headers).json()
+    assert {e["title"]: e["listing"] for e in old}["Old homework"] == "earlier"
+    listed = client.get("/api/events?deadlines=true", headers=headers).json()
+    assert "Old homework" not in {e["title"] for e in listed}
+    assert client.get("/api/events/stats", headers=headers).json()["overdue"] == 0
 
 
 def test_canvas_link_checks(client, headers):

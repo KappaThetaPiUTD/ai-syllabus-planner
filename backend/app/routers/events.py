@@ -56,6 +56,7 @@ def list_events(
     type: str | None = None,
     confirmed: bool | None = None,
     completed: bool | None = None,
+    deadlines: bool = False,  # only the deadlines list, not calendar-only dates (Event.listing)
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -73,6 +74,8 @@ def list_events(
         q = q.where(Event.confirmed == confirmed)
     if completed is not None:
         q = q.where(Event.completed == completed)
+    if deadlines:
+        q = q.where(Event.listing == "deadline")
     events = db.scalars(q.order_by(Event.due_date, Event.due_time)).all()
     return [event_out(e) for e in events]
 
@@ -81,7 +84,7 @@ def list_events(
 def stats(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Dashboard numbers + the 'workload view' (events per week)."""
     auto_check(db, user)
-    events = db.scalars(select(Event).join(Course).where(Course.user_id == user.id, Event.confirmed == True)).all()  # noqa: E712
+    events = db.scalars(select(Event).join(Course).where(Course.user_id == user.id, Event.confirmed == True, Event.listing == "deadline")).all()  # noqa: E712
     today = local_today()
     week_end = today + timedelta(days=7)
     tasks, _ = build_tasks(user)

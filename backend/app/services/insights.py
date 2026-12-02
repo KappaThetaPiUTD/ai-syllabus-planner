@@ -32,7 +32,7 @@ def build_tasks(user: User) -> tuple[list[Task], dict[int, ResolvedWeight]]:
     pace = {m.task_type: m.multiplier for m in user.time_multipliers}  # learned by services/calibration
     resolved_all: dict[int, ResolvedWeight] = {}
     for course in user.courses:
-        events = [e for e in course.events if e.confirmed]
+        events = [e for e in course.events if e.confirmed and e.listing == "deadline"]  # not calendar-only dates
         resolved = resolve_weights([WeightInput(e.id, e.title, e.type, e.weight or "") for e in events], course_categories(course))
         resolved_all.update(resolved)
         for e in events:

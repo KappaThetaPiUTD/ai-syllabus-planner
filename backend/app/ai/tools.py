@@ -45,7 +45,7 @@ class AgentContext:
 
     @cached_property
     def events(self) -> dict[int, Event]:
-        return {e.id: e for c in self.user.courses for e in c.events if e.confirmed}
+        return {e.id: e for c in self.user.courses for e in c.events if e.confirmed and e.listing == "deadline"}
 
     def course(self, ref: str) -> Course:
         """Find a course by code ('cs3345', 'CS 3345'), number ('3345') or part of its name."""
