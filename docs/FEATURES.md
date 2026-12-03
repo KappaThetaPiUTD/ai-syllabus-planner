@@ -1,4 +1,4 @@
-# Syllabus Planner: every feature
+# Syllasync: every feature
 
 A student planner that reads your syllabi, pulls in Canvas, and turns all of it into one list of
 deadlines, a study plan, grade math and study materials. It runs on free services only: Vercel

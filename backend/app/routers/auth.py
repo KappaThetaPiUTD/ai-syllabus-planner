@@ -72,11 +72,11 @@ def forgot(body: ForgotIn, background: BackgroundTasks, db: Session = Depends(ge
     link = f"{settings.frontend_url.rstrip('/')}/reset-password?token={create_reset_token(user)}"
     text = (
         f"Hi{' ' + user.name.split()[0] if user.name else ''},\n\n"
-        "Someone asked to reset the password for your AI Syllabus Planner account.\n"
+        "Someone asked to reset the password for your Syllasync account.\n"
         f"Choose a new password here (the link works for 30 minutes, once):\n\n{link}\n\n"
         "If this wasn't you, ignore this email; your password stays the same."
     )
-    background.add_task(mailer.send, user.email, "Reset your Syllabus Planner password", text)
+    background.add_task(mailer.send, user.email, "Reset your Syllasync password", text)
     return ok
 
 

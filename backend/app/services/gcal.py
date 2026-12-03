@@ -160,7 +160,7 @@ def _event_body(ev: Event) -> dict:
         desc_parts.append(f"Weight: {ev.weight}")
     if ev.description:
         desc_parts.append("", ev.description)
-    desc_parts.append("", "Added by AI Syllabus Planner")
+    desc_parts.append("", "Added by Syllasync")
     body = {
         "summary": f"[{course.code}] {ev.title}",
         "description": "\n".join(desc_parts),

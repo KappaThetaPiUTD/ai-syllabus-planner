@@ -18,7 +18,7 @@ export default function Logo({ href = "/", size = "md" }: { href?: string; size?
     <Link href={href} className="group inline-flex items-center gap-2.5 rounded-lg">
       <LogoMark className={size === "lg" ? "h-10 w-10" : "h-8 w-8"} />
       <span className={`font-display font-extrabold leading-none tracking-tight text-ink ${size === "lg" ? "text-[1.7rem]" : "text-[1.4rem]"}`}>
-        Syllabus Planner
+        Syllasync
       </span>
     </Link>
   );

@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import smtplib
 from email.message import EmailMessage
+from email.utils import formataddr
 
 from ..config import get_settings
 
@@ -21,7 +22,9 @@ def send(to: str, subject: str, text: str, html: str | None = None) -> None:
             log.warning("Email not sent: SMTP_USER/SMTP_PASSWORD are not set")
         return
     msg = EmailMessage()
-    msg["From"] = settings.mail_from or settings.smtp_user
+    sender = settings.mail_from or settings.smtp_user
+    # Inbox shows "Syllasync" as the sender name unless MAIL_FROM already has one ("Name <addr>").
+    msg["From"] = sender if "<" in sender else formataddr(("Syllasync", sender))
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(text)

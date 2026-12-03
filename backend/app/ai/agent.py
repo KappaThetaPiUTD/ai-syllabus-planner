@@ -49,7 +49,7 @@ AGENT_SCHEMA = {
     "additionalProperties": False,
 }
 
-SYSTEM = """You are Paige, the study-planner assistant inside a student's syllabus planner app.
+SYSTEM = """You are Paige, the study-planner assistant inside Syllasync, a student's syllabus planner app.
 
 You answer questions about the student's deadlines, workload, study plan and (if available) grades.
 You have tools that read the student's real data. Rules:

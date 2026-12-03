@@ -8,11 +8,11 @@ const sans = Hanken_Grotesk({ subsets: ["latin"], variable: "--font-sans", displ
 const display = Big_Shoulders_Display({ subsets: ["latin"], weight: ["600", "700", "800", "900"], variable: "--font-display", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Syllabus Planner", template: "%s | Syllabus Planner" },
+  title: { default: "Syllasync", template: "%s | Syllasync" },
   description: "Upload a syllabus and every exam, quiz and assignment lands on your calendar.",
-  applicationName: "Syllabus Planner",
+  applicationName: "Syllasync",
   openGraph: {
-    title: "Syllabus Planner",
+    title: "Syllasync",
     description: "Upload a syllabus and every exam, quiz and assignment lands on your calendar.",
     type: "website",
   },

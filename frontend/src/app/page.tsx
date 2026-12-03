@@ -171,7 +171,7 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="border-t border-rule py-8 text-center text-sm text-ink-soft">AI Syllabus Planner, a student team project</footer>
+      <footer className="border-t border-rule py-8 text-center text-sm text-ink-soft">Syllasync, a student team project</footer>
     </div>
   );
 }

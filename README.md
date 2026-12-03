@@ -1,4 +1,4 @@
-# AI Syllabus Planner
+# Syllasync
 
 *Pledge project: ai-syllabus-planner*
 
@@ -6,7 +6,7 @@ Upload a college syllabus. AI finds every exam, quiz, homework, project and read
 
 Also: AI study sheets for exams, an assistant you can ask about your week (on the dashboard and its own page), course info and grade breakdowns pulled from the syllabus, classes from more than one school, Sign in with Google and password reset by email.
 
-This is the full implementation of `AI Syllabus Planner.docx`.
+This is the full implementation of `Syllasync.docx`.
 
 ```
 syllabus-planner/

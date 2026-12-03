@@ -28,7 +28,7 @@ def _fold(line: str) -> str:
     return "\r\n".join(out)
 
 
-def build_feed(events: list[Event], tz_name: str, cal_name: str = "Syllabus Planner") -> str:
+def build_feed(events: list[Event], tz_name: str, cal_name: str = "Syllasync") -> str:
     try:
         tz = ZoneInfo(tz_name)
     except Exception:  # no tz database: fall back to UTC rather than break the feed
@@ -37,7 +37,7 @@ def build_feed(events: list[Event], tz_name: str, cal_name: str = "Syllabus Plan
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//AI Syllabus Planner//EN",
+        "PRODID:-//Syllasync//EN",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
         f"X-WR-CALNAME:{_esc(cal_name)}",
