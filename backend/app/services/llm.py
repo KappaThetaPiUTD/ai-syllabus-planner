@@ -10,9 +10,12 @@ are configured or all fail, callers fall back to the rule-based code.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
 import copy
 import json
 import logging
+import time
 
 import httpx
 
@@ -30,6 +33,35 @@ GEMINI_FALLBACK_MODELS = ("gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3
 
 class LLMError(Exception):
     pass
+
+
+# A deadline (time.monotonic()) for every model call made inside `time_budget`. Chat must answer
+# in seconds: when Gemini is overloaded, waiting out each model's full timeout took minutes.
+_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("llm_deadline", default=None)
+
+
+@contextlib.contextmanager
+def time_budget(seconds: float):
+    token = _deadline.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _deadline.reset(token)
+
+
+def _remaining() -> float | None:
+    d = _deadline.get()
+    return None if d is None else d - time.monotonic()
+
+
+def _cap(timeout: float) -> float:
+    """`timeout`, shortened to what's left of the budget. Raises when the budget is spent."""
+    left = _remaining()
+    if left is None:
+        return timeout
+    if left < 2.0:
+        raise LLMError("out of time for this answer")
+    return min(timeout, left)
 
 
 class QuotaError(LLMError):
@@ -98,10 +130,15 @@ def _gemini(system: str, user_text: str, schema: dict | None, pdf: bytes | None,
     models = [settings.gemini_model] + [m for m in GEMINI_FALLBACK_MODELS if m != settings.gemini_model]
     # Reading a long PDF or writing a long structured answer (study sheets) takes a while;
     # a short chat answer should be quick.
-    timeout = httpx.Timeout(150.0 if pdf is not None else 120.0 if schema is not None else 45.0, connect=15.0)
+    full = 150.0 if pdf is not None else 120.0 if schema is not None else 45.0
     last = ""
     quota_hits = 0
     for model in models:
+        if _remaining() is not None and _remaining() < 2.0:
+            last = last or "out of time"
+            break
+        wait = _cap(full)
+        timeout = httpx.Timeout(wait, connect=min(15.0, wait))
         try:
             r = httpx.post(
                 GEMINI_URL.format(model=model),
@@ -151,7 +188,7 @@ def _groq(system: str, user_text: str, schema: dict | None, max_tokens: int) -> 
     if schema is not None:
         body["response_format"] = {"type": "json_object"}
     r = httpx.post(
-        GROQ_URL, headers={"Authorization": f"Bearer {settings.groq_api_key}"}, json=body, timeout=120
+        GROQ_URL, headers={"Authorization": f"Bearer {settings.groq_api_key}"}, json=body, timeout=_cap(120.0)
     )
     if r.status_code != 200:
         raise _err("Groq", r)

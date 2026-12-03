@@ -26,6 +26,7 @@ from datetime import timedelta
 
 from ..quant import default_config, forecast, summarize, what_if
 from ..quant.plan import plan_session
+from ..services import llm
 from ..services.grades import ensure_categories, prior, to_quant
 from . import guard
 from .provider import LLMError, LLMProvider, QuotaError, get_provider
@@ -33,6 +34,7 @@ from .tools import AgentContext, ToolError, available_tools, describe, run_tool
 
 log = logging.getLogger(__name__)
 MAX_STEPS = 5
+TIME_BUDGET = 25.0  # seconds for the whole answer; after that, answer from the planner data
 RESULT_CHARS = 6000
 
 AGENT_SCHEMA = {
@@ -232,52 +234,58 @@ def run_agent(ctx: AgentContext, question: str, history: list[dict] | None = Non
     tools_text = describe(tools)
     steps: list[dict] = []
     used: list[str] = []  # which provider answered each step
-    answer = ""
     try:
-        for _ in range(MAX_STEPS + 1):
-            force = "You've used all your tool calls: answer now." if len(steps) >= MAX_STEPS else ""
-            out = _ask(provider, _render(question, history, ctx, steps, tools_text, force), used)
-            if out.get("action") == "call_tool" and not force:
-                name = str(out.get("tool", ""))
-                try:
-                    args = json.loads(out.get("args_json") or "{}")
-                    if not isinstance(args, dict):
-                        raise ValueError
-                except ValueError:
-                    steps.append({"tool": name, "args": {}, "result": {"error": "args_json must be a JSON object"}})
-                    continue
-                steps.append({"tool": name, "args": args, "result": run_tool(ctx, name, args, ctx.share_grades)})
-                continue
-            answer = str(out.get("answer", "")).strip()
-            break
-        if not answer:
-            raise LLMError("the model gave no answer")
-        if "\n" not in answer:  # bullets written on one line: put each on its own line
-            answer = re.sub(r"\s+-\s+(?=\*\*)", "\n- ", answer)
-
-        user_text = question + " " + " ".join(h["text"] for h in history if h.get("role") == "user")
-        dates, nums = guard.allowed_facts([s["result"] for s in steps], user_text, ctx.today)
-        bad = guard.violations(answer, dates, nums)
-        repaired = bool(bad)
-        if bad:
-            fix = (
-                f"Your answer mentions {', '.join(bad)}, which isn't in the tool results. Rewrite it using only facts from the "
-                "tool results (call another tool if you need to). Reply with action \"answer\"."
-            )
-            out = _ask(provider, _render(question, history, ctx, steps, tools_text, fix), used)
-            answer = str(out.get("answer", "")).strip() or answer
-            bad = guard.violations(answer, dates, nums)
-        if bad:
-            r = answer_by_rules(ctx, question)
-            r.answer = r.answer + "\n\n(I couldn't double-check the AI's answer against your data, so this one comes straight from your planner.)"
-            r.verified = True
-            r.tools = [s["tool"] for s in steps] + r.tools
-            return _tag(r, "guard_fallback")
-        method = used[-1] if used else "ai"
-        ids = list(dict.fromkeys(ctx.seen_event_ids))[:8]
-        return _tag(AgentResult(answer, method, [s["tool"] for s in steps], True, ids), "repaired" if repaired else "verified")
+        with llm.time_budget(TIME_BUDGET):
+            return _run(ctx, question, history, provider, tools_text, steps, used)
     except QuotaError:
         return _tag(answer_by_rules(ctx, question, note="The free AI limit for today has been reached, so this answer comes straight from your planner."), "quota")
-    except Exception as exc:  # any model failure: answer from the data instead
+    except Exception as exc:  # any model failure or a slow model: answer from the data instead
         log.warning("Agent failed (%s); answering from the data", type(exc).__name__)
         return _tag(answer_by_rules(ctx, question), "error")
+
+
+def _run(ctx: AgentContext, question: str, history: list[dict], provider: LLMProvider, tools_text: str,
+         steps: list[dict], used: list[str]) -> AgentResult:
+    answer = ""
+    for _ in range(MAX_STEPS + 1):
+        force = "You've used all your tool calls: answer now." if len(steps) >= MAX_STEPS else ""
+        out = _ask(provider, _render(question, history, ctx, steps, tools_text, force), used)
+        if out.get("action") == "call_tool" and not force:
+            name = str(out.get("tool", ""))
+            try:
+                args = json.loads(out.get("args_json") or "{}")
+                if not isinstance(args, dict):
+                    raise ValueError
+            except ValueError:
+                steps.append({"tool": name, "args": {}, "result": {"error": "args_json must be a JSON object"}})
+                continue
+            steps.append({"tool": name, "args": args, "result": run_tool(ctx, name, args, ctx.share_grades)})
+            continue
+        answer = str(out.get("answer", "")).strip()
+        break
+    if not answer:
+        raise LLMError("the model gave no answer")
+    if "\n" not in answer:  # bullets written on one line: put each on its own line
+        answer = re.sub(r"\s+-\s+(?=\*\*)", "\n- ", answer)
+
+    user_text = question + " " + " ".join(h["text"] for h in history if h.get("role") == "user")
+    dates, nums = guard.allowed_facts([s["result"] for s in steps], user_text, ctx.today)
+    bad = guard.violations(answer, dates, nums)
+    repaired = bool(bad)
+    if bad:
+        fix = (
+            f"Your answer mentions {', '.join(bad)}, which isn't in the tool results. Rewrite it using only facts from the "
+            "tool results (call another tool if you need to). Reply with action \"answer\"."
+        )
+        out = _ask(provider, _render(question, history, ctx, steps, tools_text, fix), used)
+        answer = str(out.get("answer", "")).strip() or answer
+        bad = guard.violations(answer, dates, nums)
+    if bad:
+        r = answer_by_rules(ctx, question)
+        r.answer = r.answer + "\n\n(I couldn't double-check the AI's answer against your data, so this one comes straight from your planner.)"
+        r.verified = True
+        r.tools = [s["tool"] for s in steps] + r.tools
+        return _tag(r, "guard_fallback")
+    method = used[-1] if used else "ai"
+    ids = list(dict.fromkeys(ctx.seen_event_ids))[:8]
+    return _tag(AgentResult(answer, method, [s["tool"] for s in steps], True, ids), "repaired" if repaired else "verified")
