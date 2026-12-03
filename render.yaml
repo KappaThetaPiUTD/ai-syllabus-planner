@@ -20,6 +20,10 @@ services:
         sync: false
       - key: FRONTEND_URL        # e.g. https://ai-syllabus-planner.vercel.app
         sync: false
+      - key: PUBLIC_API_URL      # this backend's own URL, e.g. https://ai-syllabus-planner-api.onrender.com (Apple/Outlook feed links)
+        sync: false
+      - key: ADMIN_EMAILS        # comma-separated emails that can see the Accuracy page
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY
@@ -33,6 +37,8 @@ services:
       - key: SMTP_USER           # team Gmail address, for password-reset emails
         sync: false
       - key: SMTP_PASSWORD       # that Gmail's App Password (not the normal password)
+        sync: false
+      - key: MAIL_FROM           # optional: "Syllasync <team@gmail.com>"; must be the Gmail address or a verified alias
         sync: false
       - key: DEFAULT_TIMEZONE
         value: America/Chicago

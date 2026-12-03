@@ -34,8 +34,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url.rstrip("/"), "http://localhost:3000", "http://127.0.0.1:3000"],
     # This project's Vercel deployments (production + preview URLs), e.g.
-    # https://syllasync.vercel.app, https://syllasync-git-main-xyz.vercel.app (or the older ai-syllabus-planner name)
-    allow_origin_regex=r"https://(syllasync|ai-syllabus-planner)[a-z0-9-]*\.vercel\.app",
+    # https://ai-syllabus-planner.vercel.app, https://ai-syllabus-planner-git-main-xyz.vercel.app
+    # (Not "syllasync*": syllasync.vercel.app belongs to someone else. Any other site URL goes in FRONTEND_URL.)
+    allow_origin_regex=r"https://ai-syllabus-planner[a-z0-9-]*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -57,6 +58,10 @@ def health():
             "localhost" in settings.google_redirect_uri and "localhost" not in settings.frontend_url
         ),
         "email_configured": settings.email_enabled,
+        # "sqlite" on Render means DATABASE_URL (Neon) isn't set: data is wiped on every restart.
+        "database": "postgres" if settings.database_url.startswith("postgres") else "sqlite",
+        # Apple/Outlook feed links are built from this; without it they use the request's host.
+        "public_api_url_set": bool(settings.public_api_url),
         "limits": {
             "max_upload_mb": settings.max_upload_mb,
             "max_pdf_pages": settings.max_pdf_pages,
