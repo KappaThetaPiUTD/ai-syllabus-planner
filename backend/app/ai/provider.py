@@ -22,7 +22,8 @@ class LLMProvider(Protocol):
 
     def available(self) -> bool: ...
 
-    def generate_json(self, system: str, user: str, schema: dict, pdf: bytes | None = None, pdf_text: str = "") -> tuple[dict, str]: ...
+    def generate_json(self, system: str, user: str, schema: dict, pdf: bytes | None = None, pdf_text: str = "",
+                      fast: bool = False) -> tuple[dict, str]: ...
 
     def generate_text(self, system: str, prompt: str, max_tokens: int = 2048) -> tuple[str, str]: ...
 
@@ -33,8 +34,8 @@ class DefaultProvider:
     def available(self) -> bool:
         return get_settings().ai_enabled
 
-    def generate_json(self, system, user, schema, pdf=None, pdf_text=""):
-        return _timed("json", lambda: llm.generate_json(system, user, schema, pdf=pdf, pdf_text=pdf_text))
+    def generate_json(self, system, user, schema, pdf=None, pdf_text="", fast=False):
+        return _timed("json", lambda: llm.generate_json(system, user, schema, pdf=pdf, pdf_text=pdf_text, fast=fast))
 
     def generate_text(self, system, prompt, max_tokens=2048):
         return _timed("text", lambda: llm.generate_text(system, prompt, max_tokens=max_tokens))
@@ -70,8 +71,8 @@ class FakeProvider:
     def available(self) -> bool:
         return self._available
 
-    def generate_json(self, system, user, schema, pdf=None, pdf_text=""):
-        self.calls.append({"kind": "json", "system": system, "user": user, "has_pdf": pdf is not None})
+    def generate_json(self, system, user, schema, pdf=None, pdf_text="", fast=False):
+        self.calls.append({"kind": "json", "system": system, "user": user, "has_pdf": pdf is not None, "fast": fast})
         a = self.json_answer
         if isinstance(a, Exception):
             raise a

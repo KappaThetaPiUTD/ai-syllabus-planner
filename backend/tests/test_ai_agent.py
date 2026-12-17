@@ -230,3 +230,51 @@ def test_schedule_tool(client, headers, seeded, fake):
     assert r["tools"] == ["get_study_schedule"] and r["verified"]
     seen = fake.calls[1]["user"]
     assert "free_hours" in seen and "will_not_fit" in seen
+
+
+def test_preloaded_deadlines_answer_in_one_call(client, headers, seeded, fake):
+    """The next two weeks of deadlines go in with the question, so a 'what's due' needs no tool call."""
+    fake.json_answer = script(say(f"You have **CS 3345** Homework 6 due {nice(1)} and Exam 3 on {nice(6)}."))
+    r = ask(client, headers, "What's due this week?")
+    assert len(fake.calls) == 1 and fake.calls[0]["fast"]
+    assert "Homework 6" in fake.calls[0]["user"] and iso(1) in fake.calls[0]["user"]
+    assert r["verified"] and r["tools"] == []  # the preload isn't listed as a tool Paige chose
+    assert {e["title"] for e in r["events"]} >= {"Homework 6", "Exam 3"}  # named deadlines still show as cards
+
+
+def test_slow_chat_model_is_raced_by_the_next(monkeypatch):
+    """When the first chat model is slow, the next one is asked too and the first answer wins."""
+    import time
+
+    from app.services import llm
+
+    asked = []
+
+    def once(model, body, seconds):
+        asked.append(model)
+        if model == llm.GEMINI_CHAT_MODELS[0]:
+            time.sleep(1.0)
+            return '{"slow": true}'
+        return '{"fast": true}'
+
+    monkeypatch.setattr(llm, "_gemini_once", once)
+    monkeypatch.setattr(llm, "HEDGE_AFTER", 0.05)
+    start = time.monotonic()
+    assert llm._gemini_hedged({}) == '{"fast": true}'
+    assert time.monotonic() - start < 0.8 and asked[:2] == list(llm.GEMINI_CHAT_MODELS[:2])
+
+
+def test_busy_chat_model_falls_through_to_the_next(monkeypatch):
+    from app.services import llm
+
+    def once(model, body, seconds):
+        if model != llm.GEMINI_CHAT_MODELS[-1]:
+            raise llm._Retry(f"{model} 503")
+        return "ok"
+
+    monkeypatch.setattr(llm, "_gemini_once", once)
+    assert llm._gemini_hedged({}) == "ok"
+
+    monkeypatch.setattr(llm, "_gemini_once", lambda m, b, s: (_ for _ in ()).throw(llm._Retry("429", quota=True)))
+    with pytest.raises(llm.QuotaError):
+        llm._gemini_hedged({})

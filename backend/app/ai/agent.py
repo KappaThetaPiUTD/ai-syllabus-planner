@@ -33,7 +33,8 @@ from .provider import LLMError, LLMProvider, QuotaError, get_provider
 from .tools import AgentContext, ToolError, available_tools, describe, run_tool
 
 log = logging.getLogger(__name__)
-MAX_STEPS = 5
+MAX_STEPS = 6  # tool results per answer, counting the preloaded deadlines
+PRELOAD_DAYS = 14  # deadlines handed to the model up front, so most questions take one call
 TIME_BUDGET = 25.0  # seconds for the whole answer; after that, answer from the planner data
 RESULT_CHARS = 6000
 
@@ -58,8 +59,11 @@ You have tools that read the student's real data. Rules:
 - Write dates like "Tue, Oct 8" (weekday, month name, day). Don't compute new dates yourself.
 - For "what should I do tonight / now / today?", call plan_tonight (use the hours the student gives,
   else 3). Explain the order briefly: overdue, due soon, behind schedule, best grade per hour.
-- For "what's due ...", call get_deadlines with the right date range. "This week" runs Monday to
-  Sunday; "next week" is the following Monday to Sunday.
+- Tool result [1] is loaded for you before you start: the deadlines for the next 14 days. If it
+  answers the question, reply right away without calling a tool. Otherwise call the tool you need.
+- For "what's due ...", use result [1] when its dates cover the range; otherwise call get_deadlines
+  with the right date range. "This week" runs Monday to Sunday; "next week" is the following Monday
+  to Sunday.
 - Be brief and friendly: a sentence or two, then short "- " bullets. **bold** for course codes.
 - Each step, reply with JSON: {"action": "call_tool", "tool": ..., "args_json": "{...}", "answer": ""}
   to use a tool, or {"action": "answer", "tool": "", "args_json": "{}", "answer": "..."} to reply.
@@ -215,7 +219,7 @@ def _render(question: str, history: list[dict], ctx: AgentContext, steps: list[d
 
 
 def _ask(provider: LLMProvider, user: str, used: list[str]) -> dict:
-    data, name = provider.generate_json(SYSTEM, user, AGENT_SCHEMA)
+    data, name = provider.generate_json(SYSTEM, user, AGENT_SCHEMA, fast=True)
     used.append(name)
     return data if isinstance(data, dict) else {}
 
@@ -232,7 +236,7 @@ def run_agent(ctx: AgentContext, question: str, history: list[dict] | None = Non
 
     tools = available_tools(ctx.share_grades)
     tools_text = describe(tools)
-    steps: list[dict] = []
+    steps: list[dict] = [_preload(ctx)]
     used: list[str] = []  # which provider answered each step
     try:
         with llm.time_budget(TIME_BUDGET):
@@ -242,6 +246,21 @@ def run_agent(ctx: AgentContext, question: str, history: list[dict] | None = Non
     except Exception as exc:  # any model failure or a slow model: answer from the data instead
         log.warning("Agent failed (%s); answering from the data", type(exc).__name__)
         return _tag(answer_by_rules(ctx, question), "error")
+
+
+def _preload(ctx: AgentContext) -> dict:
+    """The next two weeks of deadlines, as if the model had asked for them. Most questions are about
+    these, so the model can usually answer in one call instead of calling a tool first."""
+    args = {"start": ctx.today.isoformat(), "end": (ctx.today + timedelta(days=PRELOAD_DAYS - 1)).isoformat()}
+    seen = len(ctx.seen_event_ids)
+    result = run_tool(ctx, "get_deadlines", args, ctx.share_grades)
+    del ctx.seen_event_ids[seen:]  # shown as cards only if the answer names them (_named)
+    return {"tool": "get_deadlines", "args": args, "result": result}
+
+
+def _named(answer: str, preloaded: dict) -> list[int]:
+    low = answer.lower()
+    return [d["id"] for d in preloaded.get("deadlines", []) if d.get("title") and d["title"].lower() in low]
 
 
 def _run(ctx: AgentContext, question: str, history: list[dict], provider: LLMProvider, tools_text: str,
@@ -284,8 +303,8 @@ def _run(ctx: AgentContext, question: str, history: list[dict], provider: LLMPro
         r = answer_by_rules(ctx, question)
         r.answer = r.answer + "\n\n(I couldn't double-check the AI's answer against your data, so this one comes straight from your planner.)"
         r.verified = True
-        r.tools = [s["tool"] for s in steps] + r.tools
+        r.tools = [s["tool"] for s in steps[1:]] + r.tools
         return _tag(r, "guard_fallback")
     method = used[-1] if used else "ai"
-    ids = list(dict.fromkeys(ctx.seen_event_ids))[:8]
-    return _tag(AgentResult(answer, method, [s["tool"] for s in steps], True, ids), "repaired" if repaired else "verified")
+    ids = list(dict.fromkeys(ctx.seen_event_ids + _named(answer, steps[0]["result"])))[:8]
+    return _tag(AgentResult(answer, method, [s["tool"] for s in steps[1:]], True, ids), "repaired" if repaired else "verified")

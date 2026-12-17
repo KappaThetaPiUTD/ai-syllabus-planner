@@ -16,6 +16,8 @@ import copy
 import json
 import logging
 import time
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor
+from concurrent.futures import wait as wait_any
 
 import httpx
 
@@ -112,7 +114,23 @@ def _gemini_schema(schema: dict) -> dict:
     return s
 
 
-def _gemini(system: str, user_text: str, schema: dict | None, pdf: bytes | None, max_tokens: int) -> str:
+# Chat answers need seconds, not minutes: the lite models usually reply in 2-6 s while
+# gemini-3.5-flash (medium thinking by default) often takes 20 s or more.
+GEMINI_CHAT_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash")
+HEDGE_AFTER = 4.0  # seconds: if the first chat model hasn't answered, ask the next one in parallel
+CHAT_TIMEOUT = 12.0  # seconds, one chat call to one model
+
+
+class _Retry(LLMError):
+    """This model is busy, retired, out of quota or slow: another model may answer."""
+
+    def __init__(self, msg: str, quota: bool = False):
+        super().__init__(msg)
+        self.quota = quota
+
+
+def _gemini_body(system: str, user_text: str, schema: dict | None, pdf: bytes | None, max_tokens: int,
+                 thinking: str | None = None) -> dict:
     parts: list[dict] = []
     if pdf is not None:
         parts.append({"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(pdf).decode()}})
@@ -121,53 +139,102 @@ def _gemini(system: str, user_text: str, schema: dict | None, pdf: bytes | None,
     if schema is not None:
         gen["responseMimeType"] = "application/json"
         gen["responseSchema"] = _gemini_schema(schema)
-    body = {
+    if thinking:
+        gen["thinkingConfig"] = {"thinkingLevel": thinking}
+    return {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": gen,
     }
+
+
+def _gemini_once(model: str, body: dict, seconds: float) -> str:
+    try:
+        r = httpx.post(
+            GEMINI_URL.format(model=model),
+            headers={"x-goog-api-key": settings.gemini_api_key},
+            json=body,
+            timeout=httpx.Timeout(seconds, connect=min(15.0, seconds)),
+        )
+    except httpx.TimeoutException:
+        raise _Retry(f"{model} timed out") from None
+    except httpx.TransportError as exc:
+        raise _Retry(f"{model} could not be reached ({type(exc).__name__})") from None
+    if r.status_code in (404, 429, 500, 503):  # retired / out of quota / overloaded -> next model
+        raise _Retry(str(_err(f"Gemini ({model})", r)), quota=r.status_code == 429)
+    if r.status_code != 200:
+        raise _err("Gemini", r)
+    data = r.json()
+    cands = data.get("candidates") or []
+    if not cands:
+        raise LLMError(f"Gemini returned no answer: {str(data.get('promptFeedback', ''))[:200]}")
+    text = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []) if not p.get("thought"))
+    if not text.strip():
+        raise LLMError(f"Gemini returned empty text (finishReason={cands[0].get('finishReason')})")
+    return text
+
+
+def _gemini(system: str, user_text: str, schema: dict | None, pdf: bytes | None, max_tokens: int, fast: bool = False) -> str:
+    if fast:
+        return _gemini_hedged(_gemini_body(system, user_text, schema, None, max_tokens, thinking="minimal"))
+    body = _gemini_body(system, user_text, schema, pdf, max_tokens)
     # Free-tier quotas are per model, so if one model is busy, retired or out of quota, try the next.
     models = [settings.gemini_model] + [m for m in GEMINI_FALLBACK_MODELS if m != settings.gemini_model]
-    # Reading a long PDF or writing a long structured answer (study sheets) takes a while;
-    # a short chat answer should be quick.
+    # Reading a long PDF or writing a long structured answer (study sheets) takes a while.
     full = 150.0 if pdf is not None else 120.0 if schema is not None else 45.0
     last = ""
     quota_hits = 0
     for model in models:
-        if _remaining() is not None and _remaining() < 2.0:
+        left = _remaining()
+        if left is not None and left < 2.0:
             last = last or "out of time"
             break
-        wait = _cap(full)
-        timeout = httpx.Timeout(wait, connect=min(15.0, wait))
         try:
-            r = httpx.post(
-                GEMINI_URL.format(model=model),
-                headers={"x-goog-api-key": settings.gemini_api_key},
-                json=body,
-                timeout=timeout,
-            )
-        except httpx.TimeoutException:
-            last = f"{model} timed out"
-            log.warning("Gemini %s timed out, trying next model", model)
-            continue
-        if r.status_code in (404, 429, 500, 503):  # retired / out of quota / overloaded -> next model
-            quota_hits += r.status_code == 429
-            last = str(_err(f"Gemini ({model})", r))
-            log.warning(last)
-            continue
-        if r.status_code != 200:
-            raise _err("Gemini", r)
-        data = r.json()
-        cands = data.get("candidates") or []
-        if not cands:
-            raise LLMError(f"Gemini returned no answer: {str(data.get('promptFeedback', ''))[:200]}")
-        text = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []) if not p.get("thought"))
-        if not text.strip():
-            raise LLMError(f"Gemini returned empty text (finishReason={cands[0].get('finishReason')})")
-        return text
+            return _gemini_once(model, body, _cap(full))
+        except _Retry as exc:
+            quota_hits += exc.quota
+            last = str(exc)
+            log.warning("Gemini: %s, trying next model", last)
     if quota_hits == len(models):
         raise QuotaError(f"Gemini: every model is out of free quota ({last})")
     raise LLMError(f"Gemini: no model answered ({last})")
+
+
+def _gemini_hedged(body: dict) -> str:
+    """Chat: ask the first chat model; if it fails, or hasn't answered after HEDGE_AFTER seconds,
+    ask the next one too, and use whichever answers first. Free-tier speed swings a lot from
+    minute to minute, so this cuts the slow tail without asking every model every time."""
+    models = list(GEMINI_CHAT_MODELS)
+    pool = ThreadPoolExecutor(max_workers=len(models))
+    running: dict[Future, str] = {}
+    errors: list[LLMError] = []
+
+    def start_next() -> None:
+        if models:
+            seconds = _cap(CHAT_TIMEOUT)  # raises once the answer's time budget is spent
+            m = models.pop(0)
+            running[pool.submit(_gemini_once, m, body, seconds)] = m
+
+    try:
+        start_next()
+        while running:
+            done, _ = wait_any(running, timeout=HEDGE_AFTER, return_when=FIRST_COMPLETED)
+            if not done:
+                start_next()  # slow: race a second model
+                continue
+            for f in done:
+                running.pop(f)
+                try:
+                    return f.result()
+                except LLMError as exc:
+                    errors.append(exc)
+                    log.warning("Gemini chat: %s", exc)
+                    start_next()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)  # don't wait for the slower model
+    if errors and all(getattr(e, "quota", False) for e in errors):
+        raise QuotaError(f"Gemini: every chat model is out of free quota ({errors[-1]})")
+    raise LLMError(f"Gemini: no chat model answered ({errors[-1] if errors else 'out of time'})")
 
 
 # ---------------------------------------------------------------- Groq
@@ -237,15 +304,17 @@ def _parse_json(text: str) -> dict:
     return json.loads(t[start : end + 1])
 
 
-def generate_json(system: str, user_text: str, schema: dict, pdf: bytes | None = None, pdf_text: str = "") -> tuple[dict, str]:
-    """Return (parsed JSON, provider name). Text-only providers get `pdf_text` instead of the PDF."""
+def generate_json(system: str, user_text: str, schema: dict, pdf: bytes | None = None, pdf_text: str = "",
+                  fast: bool = False) -> tuple[dict, str]:
+    """Return (parsed JSON, provider name). Text-only providers get `pdf_text` instead of the PDF.
+    fast=True is for chat: quick models, minimal thinking, a second model raced when one is slow."""
     if limits.ai_paused():
         raise QuotaError(QUOTA_MESSAGE)
     errors: list[Exception] = []
     for p in providers():
         try:
             if p == "gemini":
-                raw = _gemini(system, user_text, schema, pdf, 16384)
+                raw = _gemini(system, user_text, schema, pdf, 4096 if fast else 16384, fast=fast)
             elif p == "groq":
                 if not pdf_text.strip():
                     raise LLMError("no selectable text for a text-only model")
